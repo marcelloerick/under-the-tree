@@ -145,6 +145,21 @@ body {
   }
 }
 
+@keyframes dreamWarnCloudPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.28) translateY(10px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.04) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
 @keyframes dreamCloudFloat {
   0%,
   100% {
@@ -287,46 +302,45 @@ body {
   justify-content: center;
 }
 
-@keyframes dreamWarnPop {
-  0% {
-    opacity: 0;
-    transform: translateY(-50%) scale(0.35) rotate(-6deg);
-  }
-  55% {
-    opacity: 1;
-    transform: translateY(-50%) scale(1.08) rotate(2deg);
-  }
-  78% {
-    transform: translateY(-50%) scale(0.97) rotate(-2deg);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(-50%) scale(1) rotate(0deg);
-  }
-}
-
 .dream-warn-cloud {
   position: absolute;
   right: calc(100% + 26px);
   top: 42%;
   transform: translateY(-50%);
-  min-width: 132px;
-  max-width: min(190px, 40vw);
-  padding: 10px 14px;
-  border-radius: 24px;
-  background: #fff7f2;
-  border: 2.5px solid #f29a7e;
-  box-shadow:
-    0 10px 22px rgba(0, 0, 0, 0.32),
-    0 0 18px rgba(242, 154, 126, 0.28);
+  min-width: 180px;
+  max-width: min(230px, 40vw);
+  min-height: 68px;
+  padding: 14px 18px;
   text-align: center;
   pointer-events: none;
   z-index: 2;
-  animation: dreamWarnPop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dream-warn-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter:
+    drop-shadow(0 10px 12px rgba(0, 0, 0, 0.32))
+    drop-shadow(0 0 10px rgba(242, 154, 126, 0.25));
+  pointer-events: none;
+  transform-origin: center;
+  animation: dreamWarnCloudPop 0.46s cubic-bezier(0.34, 1.56, 0.64, 1) 0.14s both;
 }
 
 .dream-warn-text {
+  position: relative;
+  z-index: 1;
   display: block;
+  width: 100%;
+  transform-origin: center;
+  animation: dreamWarnCloudPop 0.46s cubic-bezier(0.34, 1.56, 0.64, 1) 0.14s both;
+  white-space: nowrap;
   font-size: 0.78rem;
   font-weight: 700;
   line-height: 1.28;
@@ -346,6 +360,7 @@ body {
   height: 12px;
   right: -13px;
   top: 52%;
+  animation: dreamDotPop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) 0.07s both;
 }
 
 .dream-warn-dot-sm {
@@ -353,6 +368,7 @@ body {
   height: 7px;
   right: -23px;
   top: 64%;
+  animation: dreamDotPop 0.26s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 .dream-ornament-slot {
@@ -508,13 +524,29 @@ body {
     padding-right: 108px;
   }
   .dream-warn-cloud {
-    right: calc(100% + 14px);
-    min-width: 108px;
-    max-width: 34vw;
-    padding: 8px 10px;
+    left: calc(50% + 34px);
+    right: auto;
+    top: calc(100% + 34px);
+    bottom: auto;
+    min-width: min(148px, calc(100vw - 32px));
+    max-width: min(200px, calc(100vw - 32px));
+    min-height: 62px;
+    padding: 12px 14px;
+    transform: translateX(-50%);
+  }
+  .dream-warn-dot-lg {
+    top: -19px;
+    right: calc(50% + 4px);
+    left: auto;
+  }
+  .dream-warn-dot-sm {
+    top: -29px;
+    right: calc(50% + 18px);
+    left: auto;
   }
   .dream-warn-text {
     font-size: 0.68rem;
+    white-space: nowrap;
   }
   .type-picker {
     gap: 5px;

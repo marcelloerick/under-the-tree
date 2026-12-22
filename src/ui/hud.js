@@ -81,9 +81,16 @@ export function createHud({
     }
     dreamWarnText.textContent = msg;
     dreamWarn.hidden = false;
-    dreamWarn.style.animation = 'none';
+    const animatedEls = dreamWarn.querySelectorAll(
+      '.dream-warn-dot, .dream-warn-svg, .dream-warn-text'
+    );
+    animatedEls.forEach((el) => {
+      el.style.animation = 'none';
+    });
     void dreamWarn.offsetWidth;
-    dreamWarn.style.animation = '';
+    animatedEls.forEach((el) => {
+      el.style.animation = '';
+    });
   }
 
   function restartDreamAnimation() {

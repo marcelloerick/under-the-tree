@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pohon Natal 2026</title>
+    <meta
+      name="description"
+      content="Satu pohon natal bersama. Tinggalkan pesan anonim, gantung ornamenmu, dan geser ke tempat favoritmu."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="scene-container" class="scene-container" aria-label="Pohon Natal 2026 3D"></div>
+
+    <!-- Header HUD -->
+    <header class="hud-top">
+      <div class="hud-brand">
+        <div class="hud-title-row">
+          <h1 class="hud-title">Pohon Natal 2026</h1>
+          <span id="status-pill" class="status-pill" hidden>Mode Lokal</span>
+        </div>
+        <p class="hud-subtitle">
+          <span id="ornament-count">0</span> ornamen digantung · Ketuk ornamen untuk membaca pesan
+        </p>
+      </div>
+
+      <div class="hud-actions">
+        <button id="btn-audio" class="icon-btn" type="button" title="Suara ambient" aria-label="Suara ambient">
+          <span id="audio-icon">🔊</span>
+        </button>
+        <button id="btn-reset" class="icon-btn" type="button" title="Reset kamera" aria-label="Reset kamera">
+          ↺
+        </button>
+      </div>
+    </header>
+
+    <!-- Footer CTA / Drag Bar -->
+    <div class="hud-bottom">
+      <button id="btn-add" class="primary-btn" type="button">
+        + Pasang Ornamen
+      </button>
+
+      <div id="drag-bar" class="drag-bar" hidden>
+        <p class="drag-hint">Geser ornamenmu di pohon (bisa putar pohon juga)</p>
+        <div class="drag-actions">
+          <button id="btn-cancel-drag" class="secondary-btn" type="button">Batal</button>
+          <button id="btn-save-drag" class="primary-btn compact" type="button">Simpan Posisi</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast notification -->
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <!-- Modal: Buat Ornamen -->
+    <div id="create-modal" class="modal-backdrop" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-header">
+          <h2 id="modal-title">Gantung Ornamen Anonim</h2>
+          <button id="btn-close-modal" class="close-btn" type="button" aria-label="Tutup">×</button>
+        </div>
+
+        <form id="create-form" class="create-form" novalidate>
+          <div class="field-group">
+            <div class="field-label-row">
+              <label for="message-input">Pesan hangatmu</label>
+              <span id="char-counter" class="char-counter">0/140</span>
+            </div>
+            <textarea
+              id="message-input"
+              maxlength="140"
+              rows="3"
+              placeholder="Tulis harapan, doa, atau sapaan Natal untuk semua orang..."
+              required
+            ></textarea>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Bentuk ornamen</span>
+            <div id="type-picker" class="type-picker"></div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Warna ornamen</span>
+            <div id="color-picker" class="color-picker"></div>
+          </div>
+
+          <p id="form-error" class="form-error" role="alert" hidden></p>
+
+          <button id="btn-submit" class="primary-btn full" type="submit">
+            Gantung &amp; Atur Posisi
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Popover: Baca Pesan -->
+    <aside id="message-card" class="message-card" aria-live="polite" hidden>
+      <div class="message-card-header">
+        <div class="message-meta">
+          <span id="msg-icon" class="msg-icon">🔮</span>
+          <span id="msg-color-dot" class="msg-color-dot"></span>
+          <span id="msg-time" class="msg-time"></span>
+        </div>
+        <button id="btn-close-msg" class="close-btn small" type="button" aria-label="Tutup">×</button>
+      </div>
+      <p id="msg-text" class="msg-text"></p>
+      <div id="msg-owner-actions" class="msg-owner-actions" hidden>
+        <span class="owner-badge">Ornamenmu</span>
+        <button id="btn-move-owned" class="secondary-btn small" type="button">Geser Posisi</button>
+      </div>
+    </aside>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

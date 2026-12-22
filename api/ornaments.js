@@ -8,7 +8,10 @@ import {
   hashIp,
   hashToken,
 } from '../lib/server/security.js';
-import { computeSpiralPosition, projectToTreeSurface } from '../src/scene/treeMath.js';
+import {
+  computeInitialOrnamentPosition,
+  normalizeOrnamentPosition,
+} from '../src/scene/treeMath.js';
 
 function setCorsHeaders(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -32,7 +35,7 @@ export function createOrnamentsHandler(deps = {}) {
   const getClient = deps.getSupabaseAdmin || getSupabaseAdmin;
   const getNow = deps.now || (() => Date.now());
   const makeToken = deps.generateEditToken || generateEditToken;
-  const getSalt = deps.getSalt || (() => process.env.RATE_LIMIT_SALT || 'pohon-natal-2026-default');
+  const getSalt = deps.getSalt || (() => process.env.RATE_LIMIT_SALT);
 
   return async function handler(req, res) {
     setCorsHeaders(res);
@@ -73,7 +76,14 @@ export function createOrnamentsHandler(deps = {}) {
       }
 
       const ip = extractClientIp(req);
-      const ipHash = hashIp(ip, getSalt());
+      const salt = getSalt();
+      if (typeof salt !== 'string' || !salt.trim()) {
+        return res.status(500).json({
+          error: 'Konfigurasi server belum lengkap (RATE_LIMIT_SALT).',
+        });
+      }
+
+      const ipHash = hashIp(ip, salt);
       const windowStartIso = new Date(getNow() - RATE_LIMIT_WINDOW_MS).toISOString();
 
       const { count: recentCount, error: rateError } = await supabase
@@ -94,7 +104,7 @@ export function createOrnamentsHandler(deps = {}) {
 
       let coords;
       if (validation.data.position) {
-        coords = projectToTreeSurface(
+        coords = normalizeOrnamentPosition(
           validation.data.position.x,
           validation.data.position.y,
           validation.data.position.z
@@ -103,7 +113,7 @@ export function createOrnamentsHandler(deps = {}) {
         const { count: totalCount } = await supabase
           .from('ornaments')
           .select('*', { count: 'exact', head: true });
-        coords = computeSpiralPosition(totalCount || 0);
+        coords = computeInitialOrnamentPosition(totalCount || 0, validation.data.ornament_type);
       }
 
       const editToken = makeToken();

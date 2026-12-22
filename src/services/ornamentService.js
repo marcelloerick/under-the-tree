@@ -1,42 +1,12 @@
 import { createClient } from '@supabase/supabase-js';
 import { MAX_MESSAGE_LENGTH, ORNAMENT_TYPE_IDS } from '../config/constants.js';
-import { computeSpiralPosition, projectToTreeSurface } from '../scene/treeMath.js';
+import {
+  computeInitialOrnamentPosition,
+  normalizeOrnamentPosition,
+} from '../scene/treeMath.js';
 import { getEditToken, saveEditToken } from './tokenStore.js';
 
-const LOCAL_STORE_KEY = 'pohon_natal_2026_local_ornaments';
-
-const SEED_MESSAGES = [
-  {
-    message: 'Selamat Natal 2026! Semoga damai dan sukacita selalu menyertai kita semua.',
-    ornament_type: 'bauble',
-    color: '#e63946',
-  },
-  {
-    message: 'Terima kasih buat semua kenangan hangat tahun ini. Tetap semangat menuju 2027!',
-    ornament_type: 'star',
-    color: '#f4c430',
-  },
-  {
-    message: 'Semoga keluarga di rumah selalu sehat, bahagia, dan penuh tawa.',
-    ornament_type: 'gift',
-    color: '#2ec4b6',
-  },
-  {
-    message: 'Doa kecil untuk siapapun yang membaca ini: semoga hari-harimu ringan dan hangat.',
-    ornament_type: 'bell',
-    color: '#4ea8de',
-  },
-  {
-    message: 'Akhir tahun waktunya beristirahat sejenak dan bersyukur atas hal-hal kecil.',
-    ornament_type: 'candy',
-    color: '#ff758f',
-  },
-  {
-    message: 'Semoga tahun depan membawa banyak kabar baik dan mimpi yang terwujud!',
-    ornament_type: 'bauble',
-    color: '#9b5de5',
-  },
-];
+const LOCAL_STORE_KEY = 'pohon_natal_2026_local_ornaments_v4';
 
 function createUuidFallback() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -48,33 +18,21 @@ function createUuidFallback() {
 function readLocalOrnaments() {
   try {
     const raw = window.localStorage.getItem(LOCAL_STORE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+    if (!raw) return [];
+
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+
+    const ornaments = parsed.filter(
+      (ornament) => !String(ornament?.id ?? '').startsWith('seed-')
+    );
+    if (ornaments.length !== parsed.length) {
+      writeLocalOrnaments(ornaments);
     }
+    return ornaments;
   } catch {
-    // lanjutkan dengan seed
+    return [];
   }
-
-  const now = Date.now();
-  const seeded = SEED_MESSAGES.map((item, idx) => {
-    const pos = computeSpiralPosition(idx * 4);
-    const createdAt = new Date(now - (SEED_MESSAGES.length - idx) * 600000).toISOString();
-    return {
-      id: `seed-${idx + 1}`,
-      message: item.message,
-      ornament_type: item.ornament_type,
-      color: item.color,
-      x: pos.x,
-      y: pos.y,
-      z: pos.z,
-      created_at: createdAt,
-      updated_at: createdAt,
-    };
-  });
-
-  writeLocalOrnaments(seeded);
-  return seeded;
 }
 
 function writeLocalOrnaments(list) {
@@ -150,7 +108,7 @@ export function createOrnamentService() {
 
     if (isLocalMode) {
       const list = readLocalOrnaments();
-      const coords = computeSpiralPosition(list.length);
+      const coords = computeInitialOrnamentPosition(list.length, ornament_type);
       const nowIso = new Date().toISOString();
       const ornament = {
         id: createUuidFallback(),
@@ -196,7 +154,7 @@ export function createOrnamentService() {
       throw new Error('Kamu hanya bisa menggeser ornamen milikmu sendiri.');
     }
 
-    const projected = projectToTreeSurface(coords.x, coords.y, coords.z);
+    const projected = normalizeOrnamentPosition(coords.x, coords.y, coords.z);
 
     if (isLocalMode) {
       const list = readLocalOrnaments();

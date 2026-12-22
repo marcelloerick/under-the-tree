@@ -1,22 +1,57 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { createEnvironment } from './createEnvironment.js';
 import { createTree } from './createTree.js';
-import { createOrnamentMesh, createSelectionHalo } from './createOrnaments.js';
-import { projectToTreeSurface } from './treeMath.js';
+import {
+  applyOrnamentPlacementPose,
+  createDragActionButtons3D,
+  createGrabHandle3D,
+  createOrnamentMesh,
+  createSelectionHalo,
+} from './createOrnaments.js';
+import { createOrnamentPicker3D } from './createOrnamentPicker3D.js';
+import {
+  SNOWMAN_NOSE_LOCAL_OFFSET,
+  WALKWAY_BOUNDS,
+  classifyPlacementZone,
+  findBenchAt,
+} from './placementLayout.js';
+import {
+  isValidOrnamentPosition,
+  normalizeOrnamentPosition,
+  projectToTreeSurface,
+} from './treeMath.js';
 
-const DEFAULT_CAMERA_POS = new THREE.Vector3(0, 3.8, 9.6);
+const DEFAULT_CAMERA_POS = new THREE.Vector3(0, 5.2, 14.2);
 const DEFAULT_TARGET = new THREE.Vector3(0, 3.1, 0);
 const CLICK_THRESHOLD_PX = 6;
+const CARROT_SNAP_DISTANCE = 0.42;
 
-export function createSceneController(container, { onSelectOrnament, onFirstInteraction } = {}) {
+export function createSceneController(
+  container,
+  {
+    onSelectOrnament,
+    onDeselectOrnament,
+    onFirstInteraction,
+    onConfirmDrag,
+    onCancelDrag,
+    onPickOrnament,
+    onToggleAudio,
+    isOwnedOrnament,
+    onStartMoveOrnament,
+  } = {}
+) {
   const scene = new THREE.Scene();
 
   const camera = new THREE.PerspectiveCamera(
     45,
     container.clientWidth / Math.max(1, container.clientHeight),
     0.1,
-    100
+    120
   );
   camera.position.copy(DEFAULT_CAMERA_POS);
 
@@ -24,24 +59,50 @@ export function createSceneController(container, { onSelectOrnament, onFirstInte
     antialias: true,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(container.clientWidth, container.clientHeight);
+  const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  const initWidth = container.clientWidth;
+  const initHeight = Math.max(1, container.clientHeight);
+  renderer.setPixelRatio(pixelRatio);
+  renderer.setSize(initWidth, initHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
   container.appendChild(renderer.domElement);
 
+  // Post-processing HDR selective bloom agar cahaya memancar asli dari teks 3D & lampu
+  const samples = Math.min(4, renderer.capabilities.maxSamples || 0);
+  const renderTarget = new THREE.WebGLRenderTarget(
+    initWidth * pixelRatio,
+    initHeight * pixelRatio,
+    {
+      type: THREE.HalfFloatType,
+      samples,
+    }
+  );
+  const composer = new EffectComposer(renderer, renderTarget);
+  composer.setPixelRatio(pixelRatio);
+  composer.setSize(initWidth, initHeight);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloomPass = new UnrealBloomPass(
+    new THREE.Vector2(initWidth, initHeight),
+    0.55,
+    0.55,
+    1.25
+  );
+  composer.addPass(bloomPass);
+  composer.addPass(new OutputPass());
+
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
   controls.target.copy(DEFAULT_TARGET);
-  controls.minDistance = 4.2;
-  controls.maxDistance = 15.5;
-  controls.minPolarAngle = 0.25;
+  controls.minDistance = 3.2;
+  controls.maxDistance = 28;
+  controls.minPolarAngle = 0.22;
   controls.maxPolarAngle = Math.PI / 2 - 0.04;
   controls.autoRotate = true;
-  controls.autoRotateSpeed = 0.42;
+  controls.autoRotateSpeed = 0.35;
 
   const environment = createEnvironment(scene);
   const tree = createTree(scene);
@@ -51,14 +112,33 @@ export function createSceneController(container, { onSelectOrnament, onFirstInte
   const halo = createSelectionHalo();
   scene.add(halo);
 
+  const dragActions3D = createDragActionButtons3D();
+  scene.add(dragActions3D.group);
+
+  const grabHandle3D = createGrabHandle3D();
+  scene.add(grabHandle3D.group);
+
+  const picker3D = createOrnamentPicker3D({
+    onConfirm: (selection) => onPickOrnament?.(selection),
+  });
+  picker3D.resize(initWidth, initHeight);
+
   const ornamentMap = new Map();
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
+  const tmpVec = new THREE.Vector3();
+  const tmpQuat = new THREE.Quaternion();
 
   let selectedId = null;
   let dragModeId = null;
   let isDraggingActive = false;
+  let pendingDragAction = null;
+  let pendingGramophoneClick = false;
+  let pickerConsumedPointer = false;
+  let pickerBoxAllowed = true;
+  let isSavingDrag = false;
   let dragOriginalPos = null;
+  let dragCurrentPos = null;
   let interacted = false;
 
   let pointerDownPos = { x: 0, y: 0 };
@@ -83,9 +163,107 @@ export function createSceneController(container, { onSelectOrnament, onFirstInte
     return null;
   }
 
-  function positionOrnamentGroup(group, coords) {
-    group.position.set(coords.x, coords.y, coords.z);
-    group.lookAt(coords.x * 2, coords.y, coords.z * 2);
+  function findDragActionAtPointer() {
+    if (!dragModeId || !dragActions3D.group.visible) return null;
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(dragActions3D.group.children, true);
+    for (const hit of hits) {
+      if (hit.object.userData?.dragAction) {
+        return hit.object.userData.dragAction;
+      }
+    }
+    return null;
+  }
+
+  function isPointerOnGramophone() {
+    if (!environment.gramophone?.hitTarget) return false;
+    raycaster.setFromCamera(pointer, camera);
+    return raycaster.intersectObject(environment.gramophone.hitTarget, false).length > 0;
+  }
+
+  function isPointerOnGrabHandle() {
+    if (dragModeId || !selectedId || !grabHandle3D.group.visible) return false;
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(grabHandle3D.group.children, true);
+    return hits.some((hit) => hit.object.userData?.isGrabHandle);
+  }
+
+  function getSnowmanNoseWorldTransform(snowmanEntry) {
+    const { group } = snowmanEntry;
+    const holder = group.userData.visualHolder;
+    group.updateMatrixWorld(true);
+
+    const origin = new THREE.Vector3(
+      SNOWMAN_NOSE_LOCAL_OFFSET.x,
+      SNOWMAN_NOSE_LOCAL_OFFSET.y,
+      SNOWMAN_NOSE_LOCAL_OFFSET.z
+    );
+    holder.localToWorld(origin);
+
+    group.getWorldQuaternion(tmpQuat);
+    const forwardDir = new THREE.Vector3(0, 0, 1).applyQuaternion(tmpQuat).normalize();
+    return { origin, forwardDir };
+  }
+
+  function findNearbySnowmanTarget(coords, excludeId = null) {
+    let best = null;
+    let bestDist = CARROT_SNAP_DISTANCE;
+    const targetPoint = new THREE.Vector3(coords.x, coords.y, coords.z);
+
+    for (const [id, entry] of ornamentMap.entries()) {
+      if (id === excludeId || entry.data?.ornament_type !== 'snowman') continue;
+      const transform = getSnowmanNoseWorldTransform(entry);
+      const dist = transform.origin.distanceTo(targetPoint);
+      if (dist <= bestDist) {
+        bestDist = dist;
+        best = transform;
+      }
+    }
+
+    return best;
+  }
+
+  function resolveOrnamentPoseContext(ornament, coords) {
+    const zone = classifyPlacementZone(coords.x, coords.y, coords.z) || 'tree';
+
+    if (ornament?.ornament_type === 'carrot') {
+      const noseTarget = findNearbySnowmanTarget(coords, ornament.id);
+      if (noseTarget) {
+        return { zone: 'snowman_nose', snowmanNoseTarget: noseTarget };
+      }
+    }
+
+    if (zone === 'bench') {
+      const bench = findBenchAt(coords.x, coords.z, 0.14);
+      return { zone: 'bench', bench };
+    }
+
+    return { zone };
+  }
+
+  function applyResolvedPose(entry, coords) {
+    const context = resolveOrnamentPoseContext(entry.data, coords);
+    applyOrnamentPlacementPose(entry.group, coords, context);
+  }
+
+  function refreshCarrotPoses() {
+    for (const [id, entry] of ornamentMap.entries()) {
+      if (entry.data?.ornament_type === 'carrot' && dragModeId !== id) {
+        applyResolvedPose(entry, entry.data);
+      }
+    }
+  }
+
+  function collectSnowmanFaceColliders(excludeId) {
+    const colliders = [];
+    for (const [id, entry] of ornamentMap.entries()) {
+      if (id === excludeId) continue;
+      const collider = entry.group.userData?.snowmanFaceCollider;
+      if (collider) {
+        colliders.push(collider);
+      }
+    }
+    return colliders;
   }
 
   function handlePointerDown(event) {
@@ -97,10 +275,48 @@ export function createSceneController(container, { onSelectOrnament, onFirstInte
     pointerDownPos = { x: event.clientX, y: event.clientY };
     focusAnim = null;
 
+    updatePointer(event);
+    if (!dragModeId && picker3D.handlePointerDown(pointer)) {
+      if (selectedId) {
+        selectedId = null;
+        onDeselectOrnament?.();
+      }
+      pickerConsumedPointer = true;
+      controls.enabled = false;
+      controls.autoRotate = false;
+      return;
+    }
+
+    if (!dragModeId && selectedId && isPointerOnGrabHandle()) {
+      const entry = ornamentMap.get(selectedId);
+      if (entry) {
+        startDragMode(selectedId);
+        onStartMoveOrnament?.(entry.data);
+        isDraggingActive = true;
+        controls.enabled = false;
+        controls.autoRotate = false;
+        renderer.domElement.style.cursor = 'grabbing';
+        renderer.domElement.setPointerCapture?.(event.pointerId);
+        return;
+      }
+    }
+
+    if (!dragModeId && !picker3D.isOpen() && isPointerOnGramophone()) {
+      pendingGramophoneClick = true;
+      controls.enabled = false;
+      return;
+    }
+
     if (dragModeId) {
       updatePointer(event);
+      const action = findDragActionAtPointer();
+      if (action && !isSavingDrag) {
+        pendingDragAction = action;
+        controls.enabled = false;
+        return;
+      }
       const hitId = findOrnamentIdAtPointer();
-      if (hitId === dragModeId) {
+      if (hitId === dragModeId && !isSavingDrag) {
         isDraggingActive = true;
         controls.enabled = false;
         controls.autoRotate = false;
@@ -114,28 +330,183 @@ export function createSceneController(container, { onSelectOrnament, onFirstInte
     updatePointer(event);
 
     if (dragModeId && isDraggingActive) {
+      const entry = ornamentMap.get(dragModeId);
+      if (!entry) return;
+
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObject(tree.colliderMesh, false);
-      if (hits.length > 0) {
-        const pt = hits[0].point;
-        const projected = projectToTreeSurface(pt.x, pt.y, pt.z);
-        const entry = ornamentMap.get(dragModeId);
-        if (entry) {
-          positionOrnamentGroup(entry.group, projected);
+
+      // Khusus wortel: deteksi wajah snowman terlebih dahulu agar mudah menempel jadi hidung!
+      if (entry.data?.ornament_type === 'carrot') {
+        const faceColliders = collectSnowmanFaceColliders(dragModeId);
+        if (faceColliders.length > 0) {
+          const faceHits = raycaster.intersectObjects(faceColliders, false);
+          if (faceHits.length > 0) {
+            const snowmanId = faceHits[0].object.userData?.snowmanOrnamentId;
+            const snowmanEntry = ornamentMap.get(snowmanId);
+            if (snowmanEntry) {
+              const noseTarget = getSnowmanNoseWorldTransform(snowmanEntry);
+              const snappedCoords = {
+                x: noseTarget.origin.x,
+                y: noseTarget.origin.y,
+                z: noseTarget.origin.z,
+              };
+              applyOrnamentPlacementPose(entry.group, snappedCoords, {
+                zone: 'snowman_nose',
+                snowmanNoseTarget: noseTarget,
+              });
+              dragCurrentPos = snappedCoords;
+              return;
+            }
+          }
+        }
+      }
+
+      const targets = [...tree.foliageMeshes, ...environment.placementColliders];
+      const hits = raycaster.intersectObjects(targets, false);
+
+      for (const hit of hits) {
+        const obj = hit.object;
+        const pt = hit.point;
+
+        if (tree.foliageMeshes.includes(obj)) {
+          const projected = projectToTreeSurface(pt.x, pt.y, pt.z);
+          applyOrnamentPlacementPose(entry.group, projected, { zone: 'tree' });
+          dragCurrentPos = projected;
+          return;
+        }
+
+        const zone = obj.userData?.placementZone;
+        if (zone === 'bench') {
+          const benchCoords = {
+            x: pt.x,
+            y: obj.userData.surfaceY,
+            z: pt.z,
+          };
+          const bench = findBenchAt(benchCoords.x, benchCoords.z, 0.14);
+          applyOrnamentPlacementPose(entry.group, benchCoords, { zone: 'bench', bench });
+          dragCurrentPos = benchCoords;
+          return;
+        }
+
+        if (zone === 'walkway') {
+          const walkwayCoords = {
+            x: pt.x,
+            y: WALKWAY_BOUNDS.surfaceY,
+            z: pt.z,
+          };
+          applyOrnamentPlacementPose(entry.group, walkwayCoords, { zone: 'walkway' });
+          dragCurrentPos = walkwayCoords;
+          return;
+        }
+
+        if (zone === 'tree_base') {
+          if (isValidOrnamentPosition(pt.x, 0, pt.z)) {
+            const baseCoords = { x: pt.x, y: 0, z: pt.z };
+            applyOrnamentPlacementPose(entry.group, baseCoords, { zone: 'tree_base' });
+            dragCurrentPos = baseCoords;
+            return;
+          }
+        }
+
+        if (zone === 'wild_edge') {
+          if (isValidOrnamentPosition(pt.x, 0, pt.z)) {
+            const edgeCoords = { x: pt.x, y: 0, z: pt.z };
+            applyOrnamentPlacementPose(entry.group, edgeCoords, { zone: 'wild_edge' });
+            dragCurrentPos = edgeCoords;
+            return;
+          }
         }
       }
       return;
     }
 
-    const hitId = findOrnamentIdAtPointer();
-    if (dragModeId) {
-      renderer.domElement.style.cursor = hitId === dragModeId ? 'grab' : 'default';
+    if (!isDraggingActive && !pendingDragAction && !dragModeId) {
+      const pickerCursor = picker3D.handlePointerMove(pointer);
+      if (picker3D.isOpen() || pickerCursor) {
+        environment.gramophone?.setHovered(false);
+        renderer.domElement.style.cursor = pickerCursor || 'default';
+        return;
+      }
+
+      const overGrab = isPointerOnGrabHandle();
+      grabHandle3D.setHover(overGrab);
+      if (overGrab) {
+        environment.gramophone?.setHovered(false);
+        renderer.domElement.style.cursor = 'grab';
+        return;
+      }
+
+      const overGramophone = isPointerOnGramophone();
+      environment.gramophone?.setHovered(overGramophone);
+      if (overGramophone) {
+        renderer.domElement.style.cursor = 'pointer';
+        return;
+      }
     } else {
+      grabHandle3D.setHover(false);
+      environment.gramophone?.setHovered(false);
+    }
+
+    if (dragModeId) {
+      const hoveredAction = findDragActionAtPointer();
+      dragActions3D.setHover(hoveredAction);
+      if (hoveredAction) {
+        renderer.domElement.style.cursor = 'pointer';
+      } else {
+        const hitId = findOrnamentIdAtPointer();
+        renderer.domElement.style.cursor = hitId === dragModeId ? 'grab' : 'default';
+      }
+    } else {
+      const hitId = findOrnamentIdAtPointer();
       renderer.domElement.style.cursor = hitId ? 'pointer' : 'default';
     }
   }
 
   function handlePointerUp(event) {
+    if (pickerConsumedPointer) {
+      pickerConsumedPointer = false;
+      controls.enabled = true;
+      updatePointer(event);
+      picker3D.handlePointerUp(pointer);
+      return;
+    }
+
+    if (pendingGramophoneClick) {
+      pendingGramophoneClick = false;
+      controls.enabled = true;
+      const dist = Math.hypot(
+        event.clientX - pointerDownPos.x,
+        event.clientY - pointerDownPos.y
+      );
+      if (dist < CLICK_THRESHOLD_PX * 2.5) {
+        onToggleAudio?.();
+      }
+      return;
+    }
+
+    if (pendingDragAction) {
+      const action = pendingDragAction;
+      pendingDragAction = null;
+      controls.enabled = true;
+      const dist = Math.hypot(
+        event.clientX - pointerDownPos.x,
+        event.clientY - pointerDownPos.y
+      );
+      if (dist < CLICK_THRESHOLD_PX * 2.5 && !isSavingDrag) {
+        if (action === 'save') {
+          isSavingDrag = true;
+          dragActions3D.setSaving(true);
+          Promise.resolve(onConfirmDrag?.()).finally(() => {
+            isSavingDrag = false;
+            dragActions3D.setSaving(false);
+          });
+        } else if (action === 'cancel') {
+          onCancelDrag?.();
+        }
+      }
+      return;
+    }
+
     if (isDraggingActive) {
       isDraggingActive = false;
       controls.enabled = true;
@@ -143,6 +514,8 @@ export function createSceneController(container, { onSelectOrnament, onFirstInte
       renderer.domElement.releasePointerCapture?.(event.pointerId);
       return;
     }
+
+    if (event.target !== renderer.domElement) return;
 
     const dist = Math.hypot(
       event.clientX - pointerDownPos.x,
@@ -155,6 +528,9 @@ export function createSceneController(container, { onSelectOrnament, onFirstInte
         const entry = ornamentMap.get(hitId);
         selectedId = hitId;
         onSelectOrnament?.(entry.data);
+      } else if (selectedId) {
+        selectedId = null;
+        onDeselectOrnament?.();
       }
     }
   }
@@ -165,8 +541,16 @@ export function createSceneController(container, { onSelectOrnament, onFirstInte
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
+    composer.setSize(w, h);
+    bloomPass.setSize(w, h);
+    picker3D.resize(w, h);
   }
 
+  function handleControlStart() {
+    focusAnim = null;
+  }
+
+  controls.addEventListener('start', handleControlStart);
   renderer.domElement.addEventListener('pointerdown', handlePointerDown);
   window.addEventListener('pointermove', handlePointerMove);
   window.addEventListener('pointerup', handlePointerUp);
@@ -179,26 +563,35 @@ export function createSceneController(container, { onSelectOrnament, onFirstInte
     ornamentMap.clear();
 
     for (const item of list) {
-      upsertOrnament(item);
+      upsertOrnament(item, { skipCarrotRefresh: true });
     }
+    refreshCarrotPoses();
   }
 
-  function upsertOrnament(ornament) {
+  function upsertOrnament(ornament, { skipCarrotRefresh = false } = {}) {
     if (!ornament?.id) return;
 
     const existing = ornamentMap.get(ornament.id);
     if (existing) {
       existing.data = ornament;
-      // Jangan ganggu posisi ornamen yang sedang digeser pemiliknya
       if (dragModeId !== ornament.id) {
-        positionOrnamentGroup(existing.group, ornament);
+        applyResolvedPose(existing, ornament);
+      }
+      if (!skipCarrotRefresh && ornament.ornament_type === 'snowman') {
+        refreshCarrotPoses();
       }
       return;
     }
 
     const group = createOrnamentMesh(ornament);
     ornamentsGroup.add(group);
-    ornamentMap.set(ornament.id, { data: ornament, group });
+    const entry = { data: ornament, group };
+    ornamentMap.set(ornament.id, entry);
+    applyResolvedPose(entry, ornament);
+
+    if (!skipCarrotRefresh && ornament.ornament_type === 'snowman') {
+      refreshCarrotPoses();
+    }
   }
 
   function focusOrnament(id) {
@@ -206,15 +599,27 @@ export function createSceneController(container, { onSelectOrnament, onFirstInte
     if (!entry) return;
 
     const pos = entry.group.position.clone();
+    const horizontalRadius = Math.hypot(pos.x, pos.z);
     const dir = new THREE.Vector3(pos.x, 0, pos.z).normalize();
     if (dir.lengthSq() === 0) dir.set(0, 0, 1);
 
-    const targetCamPos = dir.multiplyScalar(6.8).add(new THREE.Vector3(0, pos.y + 0.55, 0));
+    let targetCamPos;
+    let endTarget;
+
+    if (horizontalRadius <= 3.2) {
+      targetCamPos = dir.multiplyScalar(8.8).add(new THREE.Vector3(0, Math.max(3.6, pos.y + 1.0), 0));
+      endTarget = new THREE.Vector3(0, Math.max(2.0, pos.y), 0);
+    } else {
+      // Tetap berpusat di pohon dengan sudut lebar agar seluruh jalan batu, bench & pesisir mudah digeser
+      targetCamPos = dir.multiplyScalar(13.8).add(new THREE.Vector3(0, 6.2, 0));
+      endTarget = new THREE.Vector3(0, 2.4, 0);
+    }
+
     focusAnim = {
       startPos: camera.position.clone(),
       endPos: targetCamPos,
       startTarget: controls.target.clone(),
-      endTarget: new THREE.Vector3(0, Math.max(1.8, pos.y), 0),
+      endTarget,
       progress: 0,
     };
     controls.autoRotate = false;
@@ -227,12 +632,19 @@ export function createSceneController(container, { onSelectOrnament, onFirstInte
     dragModeId = id;
     selectedId = id;
     dragOriginalPos = {
-      x: entry.group.position.x,
-      y: entry.group.position.y,
-      z: entry.group.position.z,
+      x: entry.data.x,
+      y: entry.data.y,
+      z: entry.data.z,
     };
+    dragCurrentPos = { ...dragOriginalPos };
     controls.autoRotate = false;
-    focusOrnament(id);
+    grabHandle3D.group.visible = false;
+    grabHandle3D.setHover(false);
+    picker3D.close();
+    picker3D.exitDreamPreview({ showBox: false });
+    picker3D.setBoxVisible(false);
+    environment.setPlacementHighlightsVisible(true);
+    tree.setPlacementHighlight(true);
     return { ...dragOriginalPos };
   }
 
@@ -240,17 +652,23 @@ export function createSceneController(container, { onSelectOrnament, onFirstInte
     if (!dragModeId) return null;
     const entry = ornamentMap.get(dragModeId);
     if (!entry) return null;
-    return projectToTreeSurface(
-      entry.group.position.x,
-      entry.group.position.y,
-      entry.group.position.z
-    );
+    const pos = dragCurrentPos || entry.group.position;
+    return normalizeOrnamentPosition(pos.x, pos.y, pos.z);
   }
 
   function endDragMode() {
     dragModeId = null;
     isDraggingActive = false;
+    pendingDragAction = null;
+    isSavingDrag = false;
     dragOriginalPos = null;
+    dragCurrentPos = null;
+    dragActions3D.group.visible = false;
+    dragActions3D.setHover(null);
+    dragActions3D.setSaving(false);
+    environment.setPlacementHighlightsVisible(false);
+    tree.setPlacementHighlight(false);
+    picker3D.setBoxVisible(pickerBoxAllowed);
     controls.enabled = true;
     renderer.domElement.style.cursor = 'default';
   }
@@ -259,7 +677,7 @@ export function createSceneController(container, { onSelectOrnament, onFirstInte
     if (dragModeId && dragOriginalPos) {
       const entry = ornamentMap.get(dragModeId);
       if (entry) {
-        positionOrnamentGroup(entry.group, dragOriginalPos);
+        applyResolvedPose(entry, dragOriginalPos);
       }
     }
     endDragMode();
@@ -301,12 +719,20 @@ export function createSceneController(container, { onSelectOrnament, onFirstInte
     environment.update(dt, elapsedTime);
     tree.update(elapsedTime);
 
-    // Update halo sorotan pada ornamen yang dipilih atau sedang digeser
+    // Update halo sorotan tepat di tengah visual ornamen yang dipilih atau sedang digeser
     const activeId = dragModeId || selectedId;
     const activeEntry = activeId ? ornamentMap.get(activeId) : null;
     if (activeEntry) {
       halo.visible = true;
-      halo.position.copy(activeEntry.group.position);
+      const localCenter = activeEntry.group.userData?.visualCenterLocal;
+      if (localCenter) {
+        tmpVec.copy(localCenter);
+        activeEntry.group.updateMatrixWorld(true);
+        activeEntry.group.localToWorld(tmpVec);
+        halo.position.copy(tmpVec);
+      } else {
+        halo.position.copy(activeEntry.group.position);
+      }
       halo.lookAt(camera.position);
       const pulse = 1 + Math.sin(elapsedTime * (dragModeId ? 6 : 3)) * 0.12;
       halo.scale.setScalar(pulse);
@@ -314,19 +740,75 @@ export function createSceneController(container, { onSelectOrnament, onFirstInte
       halo.visible = false;
     }
 
+    // Tombol aksi 3D (✕ / ✓) saat mode geser, atau ikon 3D Grab saat ornamen milik sendiri dipilih
+    if (dragModeId && !isDraggingActive && activeEntry) {
+      dragActions3D.group.visible = true;
+      grabHandle3D.group.visible = false;
+      const dist = camera.position.distanceTo(halo.position);
+      const scale = Math.min(1.85, Math.max(0.68, dist * 0.072));
+      dragActions3D.group.scale.setScalar(scale);
+      dragActions3D.group.position.set(
+        halo.position.x,
+        halo.position.y + 0.42 + scale * 0.34,
+        halo.position.z
+      );
+      dragActions3D.group.lookAt(camera.position);
+      dragActions3D.update(elapsedTime);
+    } else if (!dragModeId && selectedId && activeEntry && isOwnedOrnament?.(selectedId)) {
+      dragActions3D.group.visible = false;
+      grabHandle3D.group.visible = true;
+      const dist = camera.position.distanceTo(halo.position);
+      const scale = Math.min(1.85, Math.max(0.68, dist * 0.072));
+      grabHandle3D.group.scale.setScalar(scale);
+      grabHandle3D.group.position.set(
+        halo.position.x,
+        halo.position.y + 0.42 + scale * 0.34,
+        halo.position.z
+      );
+      grabHandle3D.group.lookAt(camera.position);
+      grabHandle3D.update(elapsedTime);
+    } else {
+      dragActions3D.group.visible = false;
+      grabHandle3D.group.visible = false;
+    }
+
     controls.update();
-    renderer.render(scene, camera);
+    composer.render();
+
+    const dreamModalEl = document.getElementById('dream-modal');
+    const dreamSlotEl = document.getElementById('dream-ornament-slot');
+    if (dreamModalEl && !dreamModalEl.hidden && dreamSlotEl) {
+      picker3D.syncDreamSlotRect(
+        dreamSlotEl.getBoundingClientRect(),
+        container.clientWidth,
+        container.clientHeight
+      );
+    }
+
+    picker3D.update(dt, elapsedTime);
+    if (picker3D.isVisible()) {
+      const prevAutoClear = renderer.autoClear;
+      renderer.setRenderTarget(null);
+      renderer.autoClear = false;
+      renderer.clearDepth();
+      renderer.render(picker3D.scene, picker3D.camera);
+      renderer.autoClear = prevAutoClear;
+    }
   }
 
   animFrameId = requestAnimationFrame(animate);
 
   function dispose() {
     cancelAnimationFrame(animFrameId);
+    controls.removeEventListener('start', handleControlStart);
     renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
     window.removeEventListener('pointermove', handlePointerMove);
     window.removeEventListener('pointerup', handlePointerUp);
     window.removeEventListener('resize', handleResize);
+    picker3D.dispose();
     controls.dispose();
+    composer.dispose();
+    renderTarget.dispose();
     renderer.dispose();
     if (renderer.domElement.parentNode === container) {
       container.removeChild(renderer.domElement);
@@ -343,6 +825,15 @@ export function createSceneController(container, { onSelectOrnament, onFirstInte
     cancelDragMode,
     clearSelection,
     resetCamera,
+    setPickerBoxVisible: picker3D.setBoxVisible,
+    setPickerBoxAllowed(allowed) {
+      pickerBoxAllowed = Boolean(allowed);
+      picker3D.setBoxVisible(pickerBoxAllowed && !dragModeId);
+    },
+    enterDreamPreview: picker3D.enterDreamPreview,
+    exitDreamPreview: picker3D.exitDreamPreview,
+    openPicker: picker3D.open,
+    setMusicMuted: (muted) => environment.gramophone?.setMuted(muted),
     dispose,
   };
 }

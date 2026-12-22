@@ -1,7 +1,7 @@
 import { getSupabaseAdmin } from '../../lib/server/supabaseAdmin.js';
 import { isValidUuid, validatePositionPayload } from '../../lib/server/validation.js';
 import { verifyTokenHash } from '../../lib/server/security.js';
-import { projectToTreeSurface } from '../../src/scene/treeMath.js';
+import { normalizeOrnamentPosition } from '../../src/scene/treeMath.js';
 
 function setCorsHeaders(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -79,7 +79,7 @@ export function createUpdateOrnamentHandler(deps = {}) {
       });
     }
 
-    const projected = projectToTreeSurface(
+    const projected = normalizeOrnamentPosition(
       validation.data.x,
       validation.data.y,
       validation.data.z

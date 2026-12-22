@@ -1,4 +1,4 @@
--- Pohon Natal 2026 — Supabase Schema
+-- Pohon Natal - Supabase Schema
 -- Jalankan SQL ini di Supabase Dashboard -> SQL Editor
 
 create extension if not exists pgcrypto;
@@ -7,7 +7,20 @@ create extension if not exists pgcrypto;
 create table if not exists public.ornaments (
   id uuid primary key default gen_random_uuid(),
   message text not null check (char_length(message) between 1 and 140),
-  ornament_type text not null check (ornament_type in ('bauble', 'star', 'candy', 'bell', 'gift')),
+  ornament_type text not null check (
+    ornament_type in (
+      'bauble',
+      'star',
+      'candy',
+      'bell',
+      'gift',
+      'snowman',
+      'carrot',
+      'reindeer',
+      'penguin',
+      'corgi'
+    )
+  ),
   color text not null check (color ~ '^#[0-9a-fA-F]{6}$'),
   x double precision not null,
   y double precision not null,

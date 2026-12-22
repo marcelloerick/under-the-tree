@@ -1,4 +1,12 @@
-import { TREE_BOUNDS } from '../config/constants.js';
+import { GROUND_DEFAULT_ORNAMENT_TYPES, TREE_BOUNDS, TREE_TIERS } from '../config/constants.js';
+import {
+  OUTER_PLACEMENT_BOUNDS,
+  WALKWAY_BOUNDS,
+  classifyPlacementZone,
+  findBenchAt,
+  isBlockedBySceneProp,
+  isBlockedByWildTreeTrunk,
+} from './placementLayout.js';
 
 const GOLDEN_ANGLE = 2.399963229728653;
 
@@ -17,11 +25,34 @@ export function getTreeRadiusAtY(y) {
   return baseRadius + (topRadius - baseRadius) * t;
 }
 
+export function getTreeFoliageRadiusAt(y, angle = 0) {
+  const { minY, maxY } = TREE_BOUNDS;
+  const clampedY = clamp(y, minY, maxY);
+  let maxRadius = -1;
+
+  for (const tier of TREE_TIERS) {
+    const bottomY = tier.y - tier.height / 2;
+    const topY = tier.y + tier.height / 2;
+    if (clampedY >= bottomY && clampedY <= topY) {
+      const rBase = tier.radius * ((topY - clampedY) / tier.height);
+      const ridge =
+        Math.sin(angle * 7 + tier.seed) * 0.09 +
+        Math.cos(angle * 13 - tier.seed * 1.7) * 0.05;
+      const rTier = Math.max(0.05, rBase * (1 + ridge));
+      if (rTier > maxRadius) {
+        maxRadius = rTier;
+      }
+    }
+  }
+
+  return maxRadius >= 0 ? maxRadius : getTreeRadiusAtY(clampedY);
+}
+
 export function projectToTreeSurface(x, y, z) {
   const { minY, maxY, surfaceOffset } = TREE_BOUNDS;
   const clampedY = clamp(y, minY, maxY);
   const angle = x === 0 && z === 0 ? 0 : Math.atan2(z, x);
-  const radius = getTreeRadiusAtY(clampedY) + surfaceOffset;
+  const radius = getTreeFoliageRadiusAt(clampedY, angle) + surfaceOffset;
 
   return {
     x: round4(Math.cos(angle) * radius),
@@ -48,7 +79,7 @@ export function computeSpiralPosition(index) {
 
   // Gunakan golden angle agar sebaran horizontal alami dan seimbang
   const angle = safeIndex * GOLDEN_ANGLE + cycle * 0.52;
-  const radius = getTreeRadiusAtY(clampedY) + TREE_BOUNDS.surfaceOffset;
+  const radius = getTreeFoliageRadiusAt(clampedY, angle) + TREE_BOUNDS.surfaceOffset;
 
   return {
     x: round4(Math.cos(angle) * radius),
@@ -76,4 +107,57 @@ export function isValidTreePosition(x, y, z) {
 
   const horizontalRadius = Math.hypot(x, z);
   return horizontalRadius >= 0 && horizontalRadius <= baseRadius + 0.8;
+}
+
+export function isValidOrnamentPosition(x, y, z) {
+  return classifyPlacementZone(x, y, z) !== null;
+}
+
+export function normalizeOrnamentPosition(x, y, z) {
+  const zone = classifyPlacementZone(x, y, z);
+  if (zone === 'tree_base') {
+    return {
+      x: round4(x),
+      y: round4(clamp(y, 0, 0.82)),
+      z: round4(z),
+    };
+  }
+  if (zone === 'walkway' || zone === 'bench' || zone === 'wild_edge') {
+    return {
+      x: round4(x),
+      y: round4(clamp(y, 0, OUTER_PLACEMENT_BOUNDS.maxY)),
+      z: round4(z),
+    };
+  }
+  return projectToTreeSurface(x, y, z);
+}
+
+export function computeGroundSpawnPosition(index) {
+  const safeIndex = Math.max(0, Math.floor(Number(index) || 0));
+  const useWalkway = safeIndex % 2 === 0;
+  const radius = useWalkway ? 4.35 : 6.9;
+  const y = useWalkway ? WALKWAY_BOUNDS.surfaceY : 0;
+
+  for (let step = 0; step < 32; step++) {
+    const angle = safeIndex * GOLDEN_ANGLE + step * 0.41;
+    const x = round4(Math.cos(angle) * radius);
+    const z = round4(Math.sin(angle) * radius);
+    if (
+      !findBenchAt(x, z, 0.25) &&
+      !isBlockedByWildTreeTrunk(x, z) &&
+      !isBlockedBySceneProp(x, z)
+    ) {
+      return { x, y: round4(y), z };
+    }
+  }
+
+  // Guaranteed open fallback on walkway
+  return { x: 4.35, y: round4(WALKWAY_BOUNDS.surfaceY), z: 0 };
+}
+
+export function computeInitialOrnamentPosition(index, ornamentType) {
+  if (GROUND_DEFAULT_ORNAMENT_TYPES.has(ornamentType)) {
+    return computeGroundSpawnPosition(index);
+  }
+  return computeSpiralPosition(index);
 }

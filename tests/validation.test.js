@@ -20,7 +20,8 @@ describe('validation', () => {
     expect(containsProfanity('Selamat Natal penuh kasih dan damai')).toBe(false);
   });
 
-  it('accepts valid Indonesian messages and all 5 ornament types', () => {
+  it('accepts valid Indonesian messages and all 10 ornament types', () => {
+    expect(ORNAMENT_TYPE_IDS).toHaveLength(10);
     for (const type of ORNAMENT_TYPE_IDS) {
       const res = validateCreatePayload({
         message: 'Semoga tahun 2027 penuh sukacita!',
@@ -75,6 +76,25 @@ describe('validation', () => {
     expect(
       validatePositionPayload({ x: 1.1, y: 2.5, z: 0.8, editToken: 'abc123' }).ok
     ).toBe(true);
+
+    // Walkway, bench & wild_edge coordinates should be accepted
+    expect(
+      validatePositionPayload({ x: 4.35, y: 0.1, z: 0, editToken: 'abc123' }).ok
+    ).toBe(true);
+    expect(
+      validatePositionPayload({ x: 3.9952, y: 0.5, z: 3.9952, editToken: 'abc123' }).ok
+    ).toBe(true);
+    expect(
+      validatePositionPayload({ x: 0, y: 0.47, z: 6.8, editToken: 'abc123' }).ok
+    ).toBe(true);
+
+    // Outside clearing radius or too high outside tree should be rejected
+    expect(
+      validatePositionPayload({ x: 14, y: 0, z: 0, editToken: 'abc123' }).ok
+    ).toBe(false);
+    expect(
+      validatePositionPayload({ x: 4.35, y: 2.5, z: 0, editToken: 'abc123' }).ok
+    ).toBe(false);
 
     expect(
       validatePositionPayload({ x: NaN, y: 2.5, z: 0.8, editToken: 'abc123' }).ok

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TREE_BOUNDS } from '../config/constants.js';
+import { TREE_BOUNDS, TREE_TIERS } from '../config/constants.js';
 import { getTreeRadiusAtY } from './treeMath.js';
 
 function createStarTopperGeometry() {
@@ -103,22 +103,56 @@ export function createTree(scene) {
   trunk.receiveShadow = true;
   group.add(trunk);
 
-  // Lapisan daun pinus bertingkat (5 tingkat)
-  const tiers = [
-    { radius: 2.38, height: 1.9, y: 1.82, color: 0x133a27, segs: 16, seed: 0.2 },
-    { radius: 2.02, height: 1.75, y: 2.68, color: 0x16442e, segs: 15, seed: 1.1 },
-    { radius: 1.62, height: 1.58, y: 3.55, color: 0x194b33, segs: 14, seed: 2.3 },
-    { radius: 1.2, height: 1.38, y: 4.38, color: 0x1c5237, segs: 13, seed: 3.5 },
-    { radius: 0.78, height: 1.22, y: 5.18, color: 0x205b3e, segs: 12, seed: 4.7 },
-  ];
+  const foliageMeshes = [];
+  const treeHighlightGroup = new THREE.Group();
+  treeHighlightGroup.visible = false;
+  const treeHighlightMat = new THREE.MeshBasicMaterial({
+    color: 0xffeab8,
+    transparent: true,
+    opacity: 0.085,
+    depthWrite: false,
+    side: THREE.FrontSide,
+  });
 
-  for (const tier of tiers) {
+  for (const tier of TREE_TIERS) {
     const cone = createFoliageCone(tier.radius, tier.height, tier.segs, tier.color, tier.seed);
     cone.position.y = tier.y;
     group.add(cone);
+    foliageMeshes.push(cone);
+
+    // Shell highlight transparan sangat lembut saat mode geser aktif
+    const shell = new THREE.Mesh(cone.geometry, treeHighlightMat);
+    shell.position.copy(cone.position);
+    shell.scale.setScalar(1.018);
+    treeHighlightGroup.add(shell);
 
     const snowRim = createSnowRimRing(tier.radius * 0.88, tier.y - tier.height * 0.42);
     group.add(snowRim);
+  }
+  group.add(treeHighlightGroup);
+
+  // Pastikan matrix world terbaru agar raycasting permukaan daun akurat
+  group.updateMatrixWorld(true);
+
+  const surfaceRaycaster = new THREE.Raycaster();
+  const rayOrigin = new THREE.Vector3();
+  const rayDir = new THREE.Vector3();
+
+  function sampleFoliageSurface(y, angle, outwardOffset = 0.018) {
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    rayOrigin.set(cos * 4.5, y, sin * 4.5);
+    rayDir.set(-cos, 0, -sin);
+    surfaceRaycaster.set(rayOrigin, rayDir);
+
+    const hits = surfaceRaycaster.intersectObjects(foliageMeshes, false);
+    if (hits.length > 0) {
+      const pt = hits[0].point;
+      return new THREE.Vector3(pt.x + cos * outwardOffset, pt.y, pt.z + sin * outwardOffset);
+    }
+
+    const fallbackR = getTreeRadiusAtY(y) + outwardOffset;
+    return new THREE.Vector3(cos * fallbackR, y, sin * fallbackR);
   }
 
   // Bintang puncak bercahaya
@@ -139,33 +173,97 @@ export function createTree(scene) {
   starLight.position.set(0, 6.25, 0);
   group.add(starLight);
 
-  // Untaian lampu hangat (fairy lights) spiral di sekeliling pohon
-  const lightCount = 120;
-  const lightColors = [0xffe194, 0xffc86b, 0xfff3c9, 0xff9f68, 0xa8e6cf];
-  const lightGeo = new THREE.SphereGeometry(0.052, 8, 8);
-  const lights = [];
+  // Untaian kabel lampu hijau gelap menempel persis mengikuti kontur daun pinus
+  const wireSampleCount = 240;
+  const startY = 1.02;
+  const endY = 5.52;
+  const turns = 8.5;
+  const wirePoints = [];
 
-  for (let i = 0; i < lightCount; i++) {
-    const t = i / (lightCount - 1);
-    const y = TREE_BOUNDS.minY + 0.05 + t * (TREE_BOUNDS.maxY - TREE_BOUNDS.minY - 0.15);
-    const angle = t * Math.PI * 16;
-    const radius = getTreeRadiusAtY(y) + 0.05;
-    const color = lightColors[i % lightColors.length];
+  for (let i = 0; i < wireSampleCount; i++) {
+    const t = i / (wireSampleCount - 1);
+    const angle = t * Math.PI * 2 * turns;
+    const swag = -Math.abs(Math.sin(angle * 3.5)) * 0.055;
+    const y = Math.max(0.98, startY + t * (endY - startY) + swag);
+    wirePoints.push(sampleFoliageSurface(y, angle, 0.02));
+  }
 
-    const mat = new THREE.MeshStandardMaterial({
-      color,
-      emissive: color,
-      emissiveIntensity: 1.15,
-      roughness: 0.2,
+  const wireCurve = new THREE.CatmullRomCurve3(wirePoints);
+  const wireGeo = new THREE.TubeGeometry(wireCurve, 260, 0.013, 5, false);
+  const wireMat = new THREE.MeshStandardMaterial({
+    color: 0x10291b,
+    roughness: 0.85,
+    metalness: 0.08,
+  });
+  const wireMesh = new THREE.Mesh(wireGeo, wireMat);
+  group.add(wireMesh);
+
+  // Soket & bohlam mini berbentuk tetesan air (teardrop) yang menempel pada kabel
+  const socketGeo = new THREE.CylinderGeometry(0.014, 0.017, 0.032, 6);
+  const socketMat = new THREE.MeshStandardMaterial({
+    color: 0x13301f,
+    roughness: 0.78,
+    metalness: 0.06,
+  });
+
+  const bulbProfile = [
+    new THREE.Vector2(0.012, 0.0),
+    new THREE.Vector2(0.019, 0.012),
+    new THREE.Vector2(0.028, 0.028),
+    new THREE.Vector2(0.025, 0.044),
+    new THREE.Vector2(0.015, 0.058),
+    new THREE.Vector2(0.004, 0.066),
+    new THREE.Vector2(0.0, 0.068),
+  ];
+  const bulbGeo = new THREE.LatheGeometry(bulbProfile, 10);
+
+  const lightPalette = [0xffe19c, 0xfff3cf, 0xffc168, 0xffd27d, 0xff8c69, 0xffe9b5];
+  const bulbMaterialPool = [];
+  for (let p = 0; p < 15; p++) {
+    const color = lightPalette[p % lightPalette.length];
+    bulbMaterialPool.push({
+      mat: new THREE.MeshStandardMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: 1.4,
+        roughness: 0.16,
+        metalness: 0.05,
+      }),
+      phase: p * 1.37,
+      speed: 1.55 + (p % 5) * 0.32,
     });
-    const bulb = new THREE.Mesh(lightGeo, mat);
-    bulb.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
-    group.add(bulb);
-    lights.push({
-      mat,
-      phase: i * 0.73,
-      speed: 1.8 + (i % 5) * 0.35,
-    });
+  }
+
+  const bulbCount = 138;
+  const upAxis = new THREE.Vector3(0, 1, 0);
+  const bulbDir = new THREE.Vector3();
+
+  for (let i = 0; i < bulbCount; i++) {
+    const u = (i + 0.5) / bulbCount;
+    const wirePos = wireCurve.getPointAt(u);
+
+    const outLen = Math.hypot(wirePos.x, wirePos.z) || 1;
+    const outX = wirePos.x / outLen;
+    const outZ = wirePos.z / outLen;
+    const droop = -0.45 + Math.sin(i * 2.13) * 0.14;
+    const sway = Math.cos(i * 3.17) * 0.18;
+    bulbDir
+      .set(outX - outZ * sway, droop, outZ + outX * sway)
+      .normalize();
+
+    const assembly = new THREE.Group();
+    assembly.position.copy(wirePos);
+    assembly.quaternion.setFromUnitVectors(upAxis, bulbDir);
+
+    const socket = new THREE.Mesh(socketGeo, socketMat);
+    socket.position.y = 0.012;
+    assembly.add(socket);
+
+    const bulb = new THREE.Mesh(bulbGeo, bulbMaterialPool[i % bulbMaterialPool.length].mat);
+    bulb.position.y = 0.026;
+    assembly.add(bulb);
+
+    group.add(assembly);
   }
 
   // Mesh kerucut tak terlihat untuk raycasting saat menggeser ornamen
@@ -195,12 +293,21 @@ export function createTree(scene) {
     starMat.emissiveIntensity = 1.15 + Math.sin(elapsedTime * 2.2) * 0.22;
     starLight.intensity = 9.5 + Math.sin(elapsedTime * 2.2) * 1.8;
 
-    // Kerlip lampu hangat
-    for (let i = 0; i < lights.length; i++) {
-      const l = lights[i];
-      l.mat.emissiveIntensity = 0.72 + (Math.sin(elapsedTime * l.speed + l.phase) * 0.5 + 0.5) * 0.95;
+    // Kerlip hangat & lembut pada pool bohlam mini (menembus ambang HDR bloom 1.25 secara alami)
+    for (let i = 0; i < bulbMaterialPool.length; i++) {
+      const entry = bulbMaterialPool[i];
+      entry.mat.emissiveIntensity =
+        0.85 + (Math.sin(elapsedTime * entry.speed + entry.phase) * 0.5 + 0.5) * 1.1;
+    }
+
+    if (treeHighlightGroup.visible) {
+      treeHighlightMat.opacity = 0.075 + Math.sin(elapsedTime * 2.2) * 0.02;
     }
   }
 
-  return { group, colliderMesh, update };
+  function setPlacementHighlight(visible) {
+    treeHighlightGroup.visible = Boolean(visible);
+  }
+
+  return { group, colliderMesh, foliageMeshes, setPlacementHighlight, update };
 }

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Pohon Natal 2026</title>
+    <title>Pohon Natal</title>
     <meta
       name="description"
       content="Satu pohon natal bersama. Tinggalkan pesan anonim, gantung ornamenmu, dan geser ke tempat favoritmu."
@@ -16,88 +16,96 @@
     />
   </head>
   <body>
-    <div id="scene-container" class="scene-container" aria-label="Pohon Natal 2026 3D"></div>
+    <div id="scene-container" class="scene-container" aria-label="Pohon Natal 3D"></div>
 
-    <!-- Header HUD -->
-    <header class="hud-top">
-      <div class="hud-brand">
-        <div class="hud-title-row">
-          <h1 class="hud-title">Pohon Natal 2026</h1>
-          <span id="status-pill" class="status-pill" hidden>Mode Lokal</span>
-        </div>
-        <p class="hud-subtitle">
-          <span id="ornament-count">0</span> ornamen digantung · Ketuk ornamen untuk membaca pesan
-        </p>
-      </div>
+    <!-- Dream Cloud Popup: Tulis Pesan -->
+    <div id="dream-modal" class="dream-backdrop" hidden>
+      <form
+        id="create-form"
+        class="dream-stage"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Tulis pesan"
+        novalidate
+      >
+        <div class="dream-cloud">
+          <svg
+            class="dream-cloud-svg"
+            viewBox="0 0 540 310"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M112,256
+                 C46,256 14,218 28,172
+                 C8,128 40,76 96,72
+                 C112,26 176,8 228,36
+                 C270,2 344,6 378,42
+                 C442,20 506,62 504,122
+                 C538,154 528,218 476,242
+                 C458,280 400,292 352,272
+                 C310,298 238,298 198,272
+                 C162,290 126,280 112,256 Z"
+              fill="#fffdf8"
+              stroke="#ffe28a"
+              stroke-width="6"
+              stroke-linejoin="round"
+            />
+          </svg>
 
-      <div class="hud-actions">
-        <button id="btn-audio" class="icon-btn" type="button" title="Suara ambient" aria-label="Suara ambient">
-          <span id="audio-icon">🔊</span>
-        </button>
-        <button id="btn-reset" class="icon-btn" type="button" title="Reset kamera" aria-label="Reset kamera">
-          ↺
-        </button>
-      </div>
-    </header>
-
-    <!-- Footer CTA / Drag Bar -->
-    <div class="hud-bottom">
-      <button id="btn-add" class="primary-btn" type="button">
-        + Pasang Ornamen
-      </button>
-
-      <div id="drag-bar" class="drag-bar" hidden>
-        <p class="drag-hint">Geser ornamenmu di pohon (bisa putar pohon juga)</p>
-        <div class="drag-actions">
-          <button id="btn-cancel-drag" class="secondary-btn" type="button">Batal</button>
-          <button id="btn-save-drag" class="primary-btn compact" type="button">Simpan Posisi</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Toast notification -->
-    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-
-    <!-- Modal: Buat Ornamen -->
-    <div id="create-modal" class="modal-backdrop" hidden>
-      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-        <div class="modal-header">
-          <h2 id="modal-title">Gantung Ornamen Anonim</h2>
-          <button id="btn-close-modal" class="close-btn" type="button" aria-label="Tutup">×</button>
-        </div>
-
-        <form id="create-form" class="create-form" novalidate>
-          <div class="field-group">
-            <div class="field-label-row">
-              <label for="message-input">Pesan hangatmu</label>
-              <span id="char-counter" class="char-counter">0/140</span>
-            </div>
+          <div class="dream-cloud-content">
             <textarea
               id="message-input"
               maxlength="140"
               rows="3"
-              placeholder="Tulis harapan, doa, atau sapaan Natal untuk semua orang..."
+              placeholder="Tulis pesan..."
+              aria-label="Pesan"
               required
             ></textarea>
+
+            <div class="dream-meta-row">
+              <span id="char-counter" class="dream-counter">0/140</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="dream-bubbles-trail" aria-hidden="true">
+          <span class="dream-bubble dream-bubble-md"></span>
+          <span class="dream-bubble dream-bubble-sm"></span>
+        </div>
+
+        <div class="dream-bottom-row">
+          <div class="dream-ornament-wrap">
+            <div id="dream-warn" class="dream-warn-cloud" role="alert" hidden>
+              <span id="dream-warn-text" class="dream-warn-text">jangan kosong woi</span>
+              <span class="dream-warn-dot dream-warn-dot-lg" aria-hidden="true"></span>
+              <span class="dream-warn-dot dream-warn-dot-sm" aria-hidden="true"></span>
+            </div>
+            <div id="dream-ornament-slot" class="dream-ornament-slot" aria-hidden="true"></div>
           </div>
 
-          <div class="field-group">
-            <span class="field-label">Bentuk ornamen</span>
-            <div id="type-picker" class="type-picker"></div>
+          <div class="dream-actions">
+            <button
+              id="btn-close-modal"
+              class="medallion-btn cancel"
+              type="button"
+              aria-label="Batal"
+              title="Batal"
+            >
+              ✕
+            </button>
+            <button
+              id="btn-submit"
+              class="medallion-btn save"
+              type="submit"
+              aria-label="Lanjut"
+              title="Lanjut"
+            >
+              ✓
+            </button>
           </div>
-
-          <div class="field-group">
-            <span class="field-label">Warna ornamen</span>
-            <div id="color-picker" class="color-picker"></div>
-          </div>
-
-          <p id="form-error" class="form-error" role="alert" hidden></p>
-
-          <button id="btn-submit" class="primary-btn full" type="submit">
-            Gantung &amp; Atur Posisi
-          </button>
-        </form>
-      </div>
+        </div>
+      </form>
     </div>
 
     <!-- Popover: Baca Pesan -->
@@ -108,13 +116,8 @@
           <span id="msg-color-dot" class="msg-color-dot"></span>
           <span id="msg-time" class="msg-time"></span>
         </div>
-        <button id="btn-close-msg" class="close-btn small" type="button" aria-label="Tutup">×</button>
       </div>
       <p id="msg-text" class="msg-text"></p>
-      <div id="msg-owner-actions" class="msg-owner-actions" hidden>
-        <span class="owner-badge">Ornamenmu</span>
-        <button id="btn-move-owned" class="secondary-btn small" type="button">Geser Posisi</button>
-      </div>
     </aside>
 
     <script type="module" src="/src/main.js"></script>

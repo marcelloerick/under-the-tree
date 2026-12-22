@@ -2,6 +2,7 @@ import './styles.css';
 import { createSoundEngine } from './audio/soundEngine.js';
 import { createSceneController } from './scene/sceneController.js';
 import { createOrnamentService } from './services/ornamentService.js';
+import { isOwnedOrnament } from './services/tokenStore.js';
 import { createHud } from './ui/hud.js';
 
 const container = document.getElementById('scene-container');
@@ -10,6 +11,31 @@ const ornamentService = createOrnamentService();
 
 const ornamentsById = new Map();
 let draggingOrnamentId = null;
+let hasPlacedThisVisit = false;
+
+async function handleSaveDrag() {
+  if (!draggingOrnamentId) return;
+  const pos = scene.getDragPosition();
+  if (!pos) return;
+
+  try {
+    const updated = await ornamentService.updateOrnamentPosition(draggingOrnamentId, pos);
+    ornamentsById.set(updated.id, updated);
+    scene.upsertOrnament(updated);
+    scene.endDragMode();
+    draggingOrnamentId = null;
+    hud.setDragMode(false);
+    soundEngine.playPlaceChime();
+  } catch (err) {
+    console.error('Gagal menyimpan posisi:', err);
+  }
+}
+
+function handleCancelDrag() {
+  scene.cancelDragMode();
+  draggingOrnamentId = null;
+  hud.setDragMode(false);
+}
 
 const hud = createHud({
   isLocalMode: ornamentService.isLocalMode,
@@ -21,56 +47,22 @@ const hud = createHud({
     hud.setCount(ornamentsById.size);
     soundEngine.playPlaceChime();
 
-    // Langsung masuk mode geser agar pengirim bisa menempatkan ornamennya
+    // Batasi 1 ornamen per kunjungan tab (reset saat refresh/buka ulang)
+    hasPlacedThisVisit = true;
+    scene.setPickerBoxAllowed(false);
+
+    // Langsung masuk mode geser dengan highlight zona halus & tombol 3D ✓ / ✕ di atas ornamen
     draggingOrnamentId = created.id;
     scene.startDragMode(created.id);
     hud.setDragMode(true);
-    hud.showToast('Ornamen terpasang! Geser ke posisi favoritmu lalu simpan.');
   },
-  onStartMove(ornament) {
-    soundEngine.unlock();
-    draggingOrnamentId = ornament.id;
-    scene.startDragMode(ornament.id);
-    hud.setDragMode(true);
-  },
-  async onSaveDrag() {
-    if (!draggingOrnamentId) return;
-    const pos = scene.getDragPosition();
-    if (!pos) return;
-
-    try {
-      const updated = await ornamentService.updateOrnamentPosition(draggingOrnamentId, pos);
-      ornamentsById.set(updated.id, updated);
-      scene.upsertOrnament(updated);
-      scene.endDragMode();
-      draggingOrnamentId = null;
-      hud.setDragMode(false);
-      soundEngine.playPlaceChime();
-      hud.showToast('Posisi ornamen berhasil disimpan!');
-    } catch (err) {
-      hud.showToast(err?.message || 'Gagal menyimpan posisi.');
-    }
-  },
-  onCancelDrag() {
-    scene.cancelDragMode();
-    draggingOrnamentId = null;
-    hud.setDragMode(false);
-    hud.showToast('Perubahan posisi dibatalkan.');
-  },
-  onCloseMessage() {
-    scene.clearSelection();
-  },
-  onToggleAudio() {
-    const muted = soundEngine.toggleMute();
-    hud.setAudioMuted(muted);
-    hud.showToast(muted ? 'Suara dimatikan' : 'Suara dinyalakan', 1800);
-  },
-  onResetCamera() {
-    scene.resetCamera();
+  onCloseDreamCloud() {
+    scene.exitDreamPreview({ showBox: !draggingOrnamentId && !hasPlacedThisVisit });
   },
 });
 
 const scene = createSceneController(container, {
+  isOwnedOrnament,
   onFirstInteraction() {
     if (!soundEngine.isMuted()) {
       soundEngine.unlock();
@@ -80,7 +72,29 @@ const scene = createSceneController(container, {
     soundEngine.playSelectTone();
     hud.showMessage(ornament);
   },
+  onDeselectOrnament() {
+    hud.hideMessage();
+  },
+  onStartMoveOrnament(ornament) {
+    soundEngine.unlock();
+    draggingOrnamentId = ornament.id;
+    hud.setDragMode(true);
+  },
+  onPickOrnament(selection) {
+    soundEngine.unlock();
+    soundEngine.playSelectTone();
+    scene.enterDreamPreview(selection);
+    hud.openDreamCloud(selection);
+  },
+  onConfirmDrag: handleSaveDrag,
+  onCancelDrag: handleCancelDrag,
+  onToggleAudio() {
+    const muted = soundEngine.toggleMute();
+    scene.setMusicMuted(muted);
+  },
 });
+
+scene.setMusicMuted(soundEngine.isMuted());
 
 async function bootstrap() {
   try {
@@ -91,18 +105,14 @@ async function bootstrap() {
     scene.setOrnaments(list);
     hud.setCount(ornamentsById.size);
   } catch (err) {
-    hud.showToast(err?.message || 'Gagal memuat ornamen.');
+    console.error('Gagal memuat ornamen:', err);
   }
 
   ornamentService.subscribeOrnaments((ornament) => {
     if (!ornament?.id) return;
-    const isNew = !ornamentsById.has(ornament.id);
     ornamentsById.set(ornament.id, ornament);
     scene.upsertOrnament(ornament);
     hud.setCount(ornamentsById.size);
-    if (isNew && ornament.id !== draggingOrnamentId) {
-      hud.showToast('Ada ornamen baru baru saja digantung!');
-    }
   });
 }
 

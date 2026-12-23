@@ -26,6 +26,14 @@ export function saveEditToken(id, token) {
   writeTokens(tokens);
 }
 
+export function removeEditToken(id) {
+  if (!id) return;
+  const tokens = readTokens();
+  if (!(id in tokens)) return;
+  delete tokens[id];
+  writeTokens(tokens);
+}
+
 export function getEditToken(id) {
   if (!id) return null;
   const tokens = readTokens();

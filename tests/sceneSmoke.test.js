@@ -8,6 +8,7 @@ import {
   createGrabHandle3D,
   createOrnamentMesh,
   createSelectionHalo,
+  createTrashHandle3D,
 } from '../src/scene/createOrnaments.js';
 import { createTree } from '../src/scene/createTree.js';
 
@@ -87,6 +88,10 @@ describe('scene module smoke test', () => {
     const grab = createGrabHandle3D();
     grab.setHover(true);
     grab.update(1.0);
+
+    const trash = createTrashHandle3D();
+    trash.setHover(true);
+    trash.update(1.0);
 
     const picker = createOrnamentPicker3D();
     picker.resize(1280, 720);

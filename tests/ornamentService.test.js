@@ -49,4 +49,22 @@ describe('ornament service local mode', () => {
     await expect(service.fetchOrnaments()).resolves.toEqual([userOrnament]);
     expect(JSON.parse(storage.getItem(LOCAL_STORE_KEY))).toEqual([userOrnament]);
   });
+
+  it('deletes only owned local ornaments and removes their edit token', async () => {
+    const service = createOrnamentService();
+    const first = await service.createOrnament({
+      message: 'Hapus saya',
+      ornament_type: 'bauble',
+      color: '#e63946',
+    });
+    const second = await service.createOrnament({
+      message: 'Simpan saya',
+      ornament_type: 'star',
+      color: '#f4c430',
+    });
+
+    await expect(service.deleteOrnament(first.id)).resolves.toEqual({ id: first.id });
+    await expect(service.fetchOrnaments()).resolves.toEqual([second]);
+    await expect(service.deleteOrnament(first.id)).rejects.toThrow('hanya bisa menghapus');
+  });
 });

@@ -4,7 +4,7 @@ import {
   computeInitialOrnamentPosition,
   normalizeOrnamentPosition,
 } from '../scene/treeMath.js';
-import { getEditToken, saveEditToken } from './tokenStore.js';
+import { getEditToken, removeEditToken, saveEditToken } from './tokenStore.js';
 
 const LOCAL_STORE_KEY = 'pohon_natal_2026_local_ornaments_v4';
 
@@ -71,7 +71,7 @@ export function createOrnamentService() {
     return data || [];
   }
 
-  function subscribeOrnaments(onChange) {
+  function subscribeOrnaments(onChange, onDelete) {
     if (isLocalMode || !supabase) {
       return () => {};
     }
@@ -83,7 +83,9 @@ export function createOrnamentService() {
         { event: '*', schema: 'public', table: 'ornaments' },
         (payload) => {
           if (payload?.new && (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE')) {
-            onChange(payload.new);
+            onChange?.(payload.new);
+          } else if (payload?.eventType === 'DELETE' && payload.old?.id) {
+            onDelete?.(payload.old.id);
           }
         }
       )
@@ -192,11 +194,43 @@ export function createOrnamentService() {
     return payload.ornament;
   }
 
+  async function deleteOrnament(id) {
+    const editToken = getEditToken(id);
+    if (!editToken) {
+      throw new Error('Kamu hanya bisa menghapus ornamen milikmu sendiri.');
+    }
+
+    if (isLocalMode) {
+      const list = readLocalOrnaments();
+      const next = list.filter((item) => item.id !== id);
+      if (next.length === list.length) {
+        throw new Error('Ornamen tidak ditemukan.');
+      }
+      writeLocalOrnaments(next);
+      removeEditToken(id);
+      return { id };
+    }
+
+    const res = await fetch(`/api/ornaments/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ editToken }),
+    });
+
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(payload.error || 'Gagal menghapus ornamen.');
+    }
+    removeEditToken(id);
+    return { id };
+  }
+
   return {
     isLocalMode,
     fetchOrnaments,
     subscribeOrnaments,
     createOrnament,
     updateOrnamentPosition,
+    deleteOrnament,
   };
 }

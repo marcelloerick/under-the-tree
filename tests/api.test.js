@@ -30,11 +30,13 @@ function createMockSupabase({ recentIpCount = 0, totalOrnaments = 2, secretRow =
   const insertedOrnaments = [];
   const insertedSecrets = [];
   const updatedOrnaments = [];
+  const deletedOrnamentIds = [];
 
   return {
     insertedOrnaments,
     insertedSecrets,
     updatedOrnaments,
+    deletedOrnamentIds,
     from(table) {
       if (table === 'ornament_secrets') {
         return {
@@ -117,7 +119,10 @@ function createMockSupabase({ recentIpCount = 0, totalOrnaments = 2, secretRow =
           },
           delete() {
             return {
-              eq: async () => ({ error: null }),
+              eq: async (_col, id) => {
+                deletedOrnamentIds.push(id);
+                return { error: null };
+              },
             };
           },
         };
@@ -271,6 +276,56 @@ describe('API handlers', () => {
     await handler(req, res);
 
     expect(res.statusCode).toBe(403);
+  });
+
+  it('DELETE /api/ornaments/[id] removes ornament with valid token', async () => {
+    const token = 'e'.repeat(48);
+    const supabase = createMockSupabase({
+      secretRow: {
+        ornament_id: '11111111-1111-4111-8111-111111111111',
+        edit_token_hash: hashToken(token),
+      },
+    });
+    const handler = createUpdateOrnamentHandler({
+      getSupabaseAdmin: () => supabase,
+    });
+
+    const req = {
+      method: 'DELETE',
+      query: { id: '11111111-1111-4111-8111-111111111111' },
+      body: { editToken: token },
+    };
+    const res = createMockRes();
+    await handler(req, res);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.id).toBe('11111111-1111-4111-8111-111111111111');
+    expect(supabase.deletedOrnamentIds).toEqual([
+      '11111111-1111-4111-8111-111111111111',
+    ]);
+  });
+
+  it('DELETE /api/ornaments/[id] rejects a wrong token', async () => {
+    const supabase = createMockSupabase({
+      secretRow: {
+        ornament_id: '11111111-1111-4111-8111-111111111111',
+        edit_token_hash: hashToken('e'.repeat(48)),
+      },
+    });
+    const handler = createUpdateOrnamentHandler({
+      getSupabaseAdmin: () => supabase,
+    });
+
+    const req = {
+      method: 'DELETE',
+      query: { id: '11111111-1111-4111-8111-111111111111' },
+      body: { editToken: 'f'.repeat(48) },
+    };
+    const res = createMockRes();
+    await handler(req, res);
+
+    expect(res.statusCode).toBe(403);
+    expect(supabase.deletedOrnamentIds).toHaveLength(0);
   });
 
   it('POST /api/ornaments spawns character ornament in outer ground zone', async () => {

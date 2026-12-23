@@ -11,7 +11,34 @@ const ornamentService = createOrnamentService();
 
 const ornamentsById = new Map();
 let draggingOrnamentId = null;
+let deletingOrnamentId = null;
 let hasPlacedThisVisit = false;
+
+function removeOrnamentFromScene(id) {
+  if (!id) return;
+  ornamentsById.delete(id);
+  scene.removeOrnament(id);
+  if (draggingOrnamentId === id) {
+    draggingOrnamentId = null;
+    hud.setDragMode(false);
+  }
+  hud.setCount(ornamentsById.size);
+}
+
+async function handleDeleteOrnament(ornament) {
+  if (!ornament?.id || deletingOrnamentId) return;
+
+  deletingOrnamentId = ornament.id;
+  try {
+    await ornamentService.deleteOrnament(ornament.id);
+    removeOrnamentFromScene(ornament.id);
+  } catch (err) {
+    console.error('Gagal menghapus ornamen:', err);
+    window.alert(err?.message || 'Gagal menghapus ornamen.');
+  } finally {
+    deletingOrnamentId = null;
+  }
+}
 
 async function handleSaveDrag() {
   if (!draggingOrnamentId) return;
@@ -88,6 +115,7 @@ const scene = createSceneController(container, {
   },
   onConfirmDrag: handleSaveDrag,
   onCancelDrag: handleCancelDrag,
+  onDeleteOrnament: handleDeleteOrnament,
   onToggleAudio() {
     const muted = soundEngine.toggleMute();
     scene.setMusicMuted(muted);
@@ -95,6 +123,22 @@ const scene = createSceneController(container, {
 });
 
 scene.setMusicMuted(soundEngine.isMuted());
+
+function unlockMusicOnFirstGesture() {
+  window.removeEventListener('pointerdown', unlockMusicOnFirstGesture);
+  window.removeEventListener('keydown', unlockMusicOnFirstGesture);
+  window.removeEventListener('touchstart', unlockMusicOnFirstGesture);
+  if (!soundEngine.isMuted()) {
+    soundEngine.unlock();
+  }
+}
+
+// Coba putar musik langsung saat halaman dibuka; jika browser memblokir autoplay,
+// mulai pada interaksi pertama di mana pun.
+soundEngine.unlock();
+window.addEventListener('pointerdown', unlockMusicOnFirstGesture);
+window.addEventListener('keydown', unlockMusicOnFirstGesture);
+window.addEventListener('touchstart', unlockMusicOnFirstGesture);
 
 async function bootstrap() {
   try {
@@ -108,12 +152,17 @@ async function bootstrap() {
     console.error('Gagal memuat ornamen:', err);
   }
 
-  ornamentService.subscribeOrnaments((ornament) => {
-    if (!ornament?.id) return;
-    ornamentsById.set(ornament.id, ornament);
-    scene.upsertOrnament(ornament);
-    hud.setCount(ornamentsById.size);
-  });
+  ornamentService.subscribeOrnaments(
+    (ornament) => {
+      if (!ornament?.id) return;
+      ornamentsById.set(ornament.id, ornament);
+      scene.upsertOrnament(ornament);
+      hud.setCount(ornamentsById.size);
+    },
+    (id) => {
+      removeOrnamentFromScene(id);
+    }
+  );
 }
 
 bootstrap();

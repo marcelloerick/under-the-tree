@@ -1182,3 +1182,102 @@ export function createGrabHandle3D() {
 
   return { group, setHover, update };
 }
+
+export function createTrashHandle3D() {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  const btn = new THREE.Group();
+
+  const borderMat = new THREE.MeshStandardMaterial({
+    color: 0xffe28a,
+    emissive: 0xd9a838,
+    emissiveIntensity: 0.45,
+    roughness: 0.26,
+    metalness: 0.6,
+    fog: false,
+  });
+  const border = new THREE.Mesh(
+    new THREE.TorusGeometry(0.22, 0.036, 12, 28),
+    borderMat
+  );
+  btn.add(border);
+
+  const faceMat = new THREE.MeshStandardMaterial({
+    color: 0xc93b4b,
+    emissive: 0x992535,
+    emissiveIntensity: 0.45,
+    roughness: 0.34,
+    metalness: 0.16,
+    fog: false,
+  });
+  const discGeo = new THREE.CylinderGeometry(0.21, 0.21, 0.068, 24);
+  discGeo.rotateX(Math.PI / 2);
+  const disc = new THREE.Mesh(discGeo, faceMat);
+  btn.add(disc);
+
+  // Ikon tempat sampah 3D putih timbul di sisi depan (+Z)
+  const iconMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.55,
+    roughness: 0.2,
+    metalness: 0.05,
+    fog: false,
+  });
+  const trashGroup = new THREE.Group();
+  trashGroup.position.set(0, 0, 0.042);
+
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.032, 0.04), iconMat);
+  lid.position.set(0, 0.075, 0);
+  trashGroup.add(lid);
+
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.032, 0.04), iconMat);
+  grip.position.set(0, 0.105, 0);
+  trashGroup.add(grip);
+
+  const bodyGeo = new THREE.CylinderGeometry(0.066, 0.052, 0.145, 12);
+  bodyGeo.scale(1, 1, 0.55);
+  const body = new THREE.Mesh(bodyGeo, iconMat);
+  body.position.set(0, -0.018, 0);
+  trashGroup.add(body);
+
+  // Celah vertikal merah agar bentuk tempat sampah lebih terbaca
+  for (const x of [-0.024, 0.024]) {
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.1, 0.02), faceMat);
+    rib.position.set(x, -0.02, 0.025);
+    trashGroup.add(rib);
+  }
+
+  btn.add(trashGroup);
+
+  const hitMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.3, 10, 10),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  btn.add(hitMesh);
+
+  btn.traverse((child) => {
+    if (child.isMesh) {
+      child.userData.isTrashHandle = true;
+    }
+  });
+
+  group.add(btn);
+
+  let hovered = false;
+
+  function setHover(isHovered) {
+    hovered = Boolean(isHovered);
+  }
+
+  function update(elapsedTime) {
+    const targetScale = hovered ? 1.14 : 1.0;
+    btn.scale.setScalar(THREE.MathUtils.lerp(btn.scale.x, targetScale, 0.22));
+    btn.position.y = Math.sin(elapsedTime * 3.0) * 0.022;
+    borderMat.emissiveIntensity = hovered ? 0.92 : 0.45;
+    faceMat.emissiveIntensity = hovered ? 0.78 : 0.45;
+  }
+
+  return { group, setHover, update };
+}

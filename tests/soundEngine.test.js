@@ -14,11 +14,13 @@ function createMockGainParam() {
 describe('soundEngine track transitions', () => {
   let audios;
   let gains;
+  let playImpl;
 
   beforeEach(() => {
     vi.useFakeTimers();
     audios = [];
     gains = [];
+    playImpl = () => Promise.resolve();
 
     class MockAudio {
       constructor() {
@@ -28,7 +30,7 @@ describe('soundEngine track transitions', () => {
         this.duration = 60;
         this.preload = 'auto';
         this.listeners = new Map();
-        this.play = vi.fn().mockResolvedValue(undefined);
+        this.play = vi.fn(() => playImpl());
         this.pause = vi.fn();
         this.load = vi.fn();
         audios.push(this);
@@ -131,6 +133,30 @@ describe('soundEngine track transitions', () => {
     expect(incomingGain.setValueCurveAtTime).toHaveBeenCalledTimes(1);
     expect(incomingGain.setValueCurveAtTime.mock.calls[0][2]).toBe(3);
 
+    engine.dispose();
+  });
+
+  it('retries starting music after autoplay is blocked', async () => {
+    let attempts = 0;
+    playImpl = () => {
+      attempts += 1;
+      return attempts === 1
+        ? Promise.reject(new Error('NotAllowedError'))
+        : Promise.resolve();
+    };
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const engine = createSoundEngine();
+
+    await engine.unlock();
+    await Promise.resolve();
+    expect(audios[0].play).toHaveBeenCalledTimes(1);
+
+    await engine.unlock();
+    await Promise.resolve();
+    expect(audios[0].play).toHaveBeenCalledTimes(2);
+    expect(engine.isMuted()).toBe(false);
+
+    warnSpy.mockRestore();
     engine.dispose();
   });
 

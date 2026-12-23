@@ -1,11 +1,15 @@
 import { getSupabaseAdmin } from '../../lib/server/supabaseAdmin.js';
-import { isValidUuid, validatePositionPayload } from '../../lib/server/validation.js';
+import {
+  isValidUuid,
+  validateDeletePayload,
+  validatePositionPayload,
+} from '../../lib/server/validation.js';
 import { verifyTokenHash } from '../../lib/server/security.js';
 import { normalizeOrnamentPosition } from '../../src/scene/treeMath.js';
 
 function setCorsHeaders(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'PATCH, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 }
 
@@ -32,8 +36,8 @@ export function createUpdateOrnamentHandler(deps = {}) {
       return res.status(204).end();
     }
 
-    if (req.method !== 'PATCH') {
-      res.setHeader('Allow', 'PATCH, OPTIONS');
+    if (req.method !== 'PATCH' && req.method !== 'DELETE') {
+      res.setHeader('Allow', 'PATCH, DELETE, OPTIONS');
       return res.status(405).json({ error: 'Metode tidak didukung.' });
     }
 
@@ -47,7 +51,10 @@ export function createUpdateOrnamentHandler(deps = {}) {
       return res.status(400).json({ error: 'Format JSON tidak valid.' });
     }
 
-    const validation = validatePositionPayload(body);
+    const validation =
+      req.method === 'DELETE'
+        ? validateDeletePayload(body)
+        : validatePositionPayload(body);
     if (!validation.ok) {
       return res.status(400).json({ error: validation.error });
     }
@@ -75,8 +82,24 @@ export function createUpdateOrnamentHandler(deps = {}) {
 
     if (!verifyTokenHash(validation.data.editToken, secret.edit_token_hash)) {
       return res.status(403).json({
-        error: 'Kamu hanya bisa menggeser ornamen milikmu sendiri.',
+        error:
+          req.method === 'DELETE'
+            ? 'Kamu hanya bisa menghapus ornamen milikmu sendiri.'
+            : 'Kamu hanya bisa menggeser ornamen milikmu sendiri.',
       });
+    }
+
+    if (req.method === 'DELETE') {
+      const { error: deleteError } = await supabase
+        .from('ornaments')
+        .delete()
+        .eq('id', id);
+
+      if (deleteError) {
+        return res.status(500).json({ error: 'Gagal menghapus ornamen.' });
+      }
+
+      return res.status(200).json({ id });
     }
 
     const projected = normalizeOrnamentPosition(

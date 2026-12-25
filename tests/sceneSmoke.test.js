@@ -47,7 +47,7 @@ describe('scene module smoke test', () => {
     vi.unstubAllGlobals();
   });
 
-  it('constructs and updates environment, tree, picker3D, and all 10 ornament types without errors', () => {
+  it('constructs and updates environment, tree, picker3D, and all 11 ornament types without errors', () => {
     const scene = new THREE.Scene();
 
     const env = createEnvironment(scene);
@@ -71,6 +71,7 @@ describe('scene module smoke test', () => {
         id: `test-${type.id}`,
         ornament_type: type.id,
         color: '#e63946',
+        message: 'Selamat Natal penuh damai dan sukacita!',
         x: 0,
         y: 2.5,
         z: 1.2,

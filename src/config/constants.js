@@ -11,12 +11,17 @@ export const ORNAMENT_TYPES = [
   { id: 'reindeer', label: 'Mini Rusa', icon: '🦌', defaultZone: 'ground' },
   { id: 'penguin', label: 'Penguin', icon: '🐧', defaultZone: 'ground' },
   { id: 'corgi', label: 'Corgi', icon: '🐶', defaultZone: 'ground' },
+  { id: 'paper', label: 'Kertas Pesan', icon: '📝', defaultZone: 'board' },
 ];
 
 export const ORNAMENT_TYPE_IDS = ORNAMENT_TYPES.map((t) => t.id);
 
 export const GROUND_DEFAULT_ORNAMENT_TYPES = new Set(
   ORNAMENT_TYPES.filter((t) => t.defaultZone === 'ground').map((t) => t.id)
+);
+
+export const BOARD_DEFAULT_ORNAMENT_TYPES = new Set(
+  ORNAMENT_TYPES.filter((t) => t.defaultZone === 'board').map((t) => t.id)
 );
 
 export const ORNAMENT_COLORS = [

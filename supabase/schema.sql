@@ -18,7 +18,8 @@ create table if not exists public.ornaments (
       'carrot',
       'reindeer',
       'penguin',
-      'corgi'
+      'corgi',
+      'paper'
     )
   ),
   color text not null check (color ~ '^#[0-9a-fA-F]{6}$'),

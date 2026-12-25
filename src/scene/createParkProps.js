@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMPFIRE_LOG_SEATS } from './placementLayout.js';
+import { CAMPFIRE_LOG_SEATS, getGroundHeight } from './placementLayout.js';
 
 function createSoftGlowTexture() {
   const size = 64;
@@ -674,10 +674,12 @@ function createBigReindeer(isRudolph = false) {
     metalness: 0.82,
   });
 
-  // 4 kaki jenjang ramping (tinggi bahu ~0.95)
+  // 4 kaki jenjang ramping (tinggi bahu ~0.95) dengan bahu/pinggul bulat & sendi lutut halus
   const legUpperGeo = new THREE.CylinderGeometry(0.068, 0.052, 0.42, 8);
   const legLowerGeo = new THREE.CylinderGeometry(0.046, 0.038, 0.36, 8);
   const hoofGeo = new THREE.CylinderGeometry(0.048, 0.056, 0.075, 8);
+  const jointGeo = new THREE.SphereGeometry(0.052, 8, 7);
+  const massGeo = new THREE.SphereGeometry(0.14, 10, 8);
 
   const legOffsets = [
     [-0.17, 0.38],
@@ -686,10 +688,19 @@ function createBigReindeer(isRudolph = false) {
     [0.17, -0.38],
   ];
   for (const [lx, lz] of legOffsets) {
+    const mass = new THREE.Mesh(massGeo, coatMat);
+    mass.scale.set(0.76, 1.05, 1.04);
+    mass.position.set(lx * 0.92, 0.78, lz * 0.96);
+    group.add(mass);
+
     const upper = new THREE.Mesh(legUpperGeo, coatMat);
     upper.position.set(lx, 0.58, lz);
     upper.castShadow = true;
     group.add(upper);
+
+    const joint = new THREE.Mesh(jointGeo, coatMat);
+    joint.position.set(lx, 0.39, lz);
+    group.add(joint);
 
     const lower = new THREE.Mesh(legLowerGeo, coatMat);
     lower.position.set(lx, 0.22, lz);
@@ -709,6 +720,43 @@ function createBigReindeer(isRudolph = false) {
   body.castShadow = true;
   body.receiveShadow = true;
   group.add(body);
+
+  // Kain pelana merah-emas meriah melengkung di punggung rusa
+  const clothMat = harnessMat.clone();
+  clothMat.side = THREE.DoubleSide;
+  const trimClothMat = goldMat.clone();
+  trimClothMat.side = THREE.DoubleSide;
+  const saddleGeo = new THREE.CylinderGeometry(
+    0.252,
+    0.252,
+    0.42,
+    18,
+    1,
+    true,
+    Math.PI * 0.5,
+    Math.PI * 1.0
+  );
+  saddleGeo.rotateX(Math.PI / 2);
+  const saddleCloth = new THREE.Mesh(saddleGeo, clothMat);
+  saddleCloth.position.set(0, 0.825, -0.04);
+  group.add(saddleCloth);
+
+  const saddleTrimGeo = new THREE.CylinderGeometry(
+    0.256,
+    0.256,
+    0.042,
+    18,
+    1,
+    true,
+    Math.PI * 0.48,
+    Math.PI * 1.04
+  );
+  saddleTrimGeo.rotateX(Math.PI / 2);
+  for (const sz of [-0.23, 0.15]) {
+    const trim = new THREE.Mesh(saddleTrimGeo, trimClothMat);
+    trim.position.set(0, 0.825, sz);
+    group.add(trim);
+  }
 
   const belly = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), creamMat);
   belly.scale.set(0.95, 0.72, 1.55);
@@ -735,6 +783,21 @@ function createBigReindeer(isRudolph = false) {
     const bell = new THREE.Mesh(bellGeo, goldMat);
     bell.position.set(bx, 0.73, 0.44);
     group.add(bell);
+  }
+
+  // Cincin emas samping kalung dada & pemandu tali tarik samping di sisi pelana
+  const chestRingGeo = new THREE.TorusGeometry(0.036, 0.009, 6, 12);
+  const flankRingGeo = new THREE.TorusGeometry(0.032, 0.008, 6, 12);
+  for (const side of [-1, 1]) {
+    const chestRing = new THREE.Mesh(chestRingGeo, goldMat);
+    chestRing.rotation.y = Math.PI / 2;
+    chestRing.position.set(side * 0.255, 0.84, 0.24);
+    group.add(chestRing);
+
+    const flankRing = new THREE.Mesh(flankRingGeo, goldMat);
+    flankRing.rotation.y = Math.PI / 2;
+    flankRing.position.set(side * 0.275, 0.81, -0.22);
+    group.add(flankRing);
   }
 
   // Leher & kepala pivot (untuk animasi angguk halus)
@@ -790,7 +853,17 @@ function createBigReindeer(isRudolph = false) {
   });
   const eyeGeo = new THREE.SphereGeometry(0.032, 10, 10);
   const glintGeo = new THREE.SphereGeometry(0.011, 8, 8);
+  const innerEarMat = new THREE.MeshStandardMaterial({
+    color: 0xe3b1ab,
+    roughness: 0.82,
+    metalness: 0.0,
+  });
+  const nostrilGeo = new THREE.SphereGeometry(0.014, 6, 6);
   for (const side of [-1, 1]) {
+    const nostril = new THREE.Mesh(nostrilGeo, darkMat);
+    nostril.position.set(side * 0.042, 0.37, 0.515);
+    headPivot.add(nostril);
+
     const eye = new THREE.Mesh(eyeGeo, eyeMat);
     eye.position.set(side * 0.118, 0.485, 0.345);
     headPivot.add(eye);
@@ -799,30 +872,52 @@ function createBigReindeer(isRudolph = false) {
     glint.position.set(side * 0.132, 0.498, 0.368);
     headPivot.add(glint);
 
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.16, 7), coatMat);
-    ear.position.set(side * 0.14, 0.54, 0.16);
-    ear.rotation.z = side * -1.05;
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.056, 8, 7), coatMat);
+    ear.scale.set(0.62, 1.55, 0.42);
+    ear.position.set(side * 0.145, 0.54, 0.16);
+    ear.rotation.z = side * -0.95;
     headPivot.add(ear);
 
-    // Tanduk besar bercabang gagah
-    const antlerMain = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.026, 0.42, 6), antlerMat);
-    antlerMain.position.set(side * 0.12, 0.72, 0.18);
-    antlerMain.rotation.z = side * -0.45;
-    antlerMain.rotation.x = -0.15;
+    const innerEar = new THREE.Mesh(new THREE.SphereGeometry(0.038, 7, 6), innerEarMat);
+    innerEar.scale.set(0.5, 1.25, 0.28);
+    innerEar.position.set(side * 0.145, 0.54, 0.175);
+    innerEar.rotation.z = side * -0.95;
+    headPivot.add(innerEar);
+
+    // Tanduk melengkung halus bercabang organik (TubeGeometry)
+    const mainCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.06, 0.55, 0.2),
+      new THREE.Vector3(side * 0.14, 0.69, 0.17),
+      new THREE.Vector3(side * 0.25, 0.84, 0.18),
+      new THREE.Vector3(side * 0.31, 0.99, 0.26),
+    ]);
+    const antlerMain = new THREE.Mesh(
+      new THREE.TubeGeometry(mainCurve, 14, 0.02, 7, false),
+      antlerMat
+    );
     antlerMain.castShadow = true;
     headPivot.add(antlerMain);
 
-    const branch1 = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.018, 0.22, 6), antlerMat);
-    branch1.position.set(side * 0.21, 0.76, 0.23);
-    branch1.rotation.z = side * -0.95;
-    branch1.rotation.x = 0.25;
-    headPivot.add(branch1);
+    const browCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.125, 0.67, 0.18),
+      new THREE.Vector3(side * 0.18, 0.72, 0.3),
+      new THREE.Vector3(side * 0.19, 0.79, 0.35),
+    ]);
+    headPivot.add(new THREE.Mesh(new THREE.TubeGeometry(browCurve, 8, 0.013, 6, false), antlerMat));
 
-    const branch2 = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.015, 0.18, 6), antlerMat);
-    branch2.position.set(side * 0.2, 0.88, 0.13);
-    branch2.rotation.z = side * -0.25;
-    branch2.rotation.x = -0.55;
-    headPivot.add(branch2);
+    const tine1Curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.21, 0.79, 0.18),
+      new THREE.Vector3(side * 0.29, 0.86, 0.24),
+      new THREE.Vector3(side * 0.33, 0.95, 0.29),
+    ]);
+    headPivot.add(new THREE.Mesh(new THREE.TubeGeometry(tine1Curve, 8, 0.013, 6, false), antlerMat));
+
+    const tine2Curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.25, 0.84, 0.18),
+      new THREE.Vector3(side * 0.24, 0.94, 0.12),
+      new THREE.Vector3(side * 0.26, 1.02, 0.09),
+    ]);
+    headPivot.add(new THREE.Mesh(new THREE.TubeGeometry(tine2Curve, 8, 0.011, 6, false), antlerMat));
   }
 
   return { group, headPivot, body };
@@ -880,24 +975,57 @@ function createSantaHat() {
   return hat;
 }
 
-function createSculptedSnowDrift(radius, scale, seed, snowMat) {
-  const geo = new THREE.IcosahedronGeometry(radius, 2);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const ridge =
-      1 +
-      Math.sin(x * 2.7 + seed) * 0.14 +
-      Math.cos(z * 2.9 - seed * 1.3) * 0.14 +
-      Math.sin(y * 3.1 + seed * 0.7) * 0.08;
-    const flatBase = y < -0.15 ? 0.55 : 1.0;
-    pos.setXYZ(i, x * ridge, y * flatBase * ridge, z * ridge);
+const SLEIGH_DRIFT_LOBES = [
+  { cx: -7.88, cz: -2.02, rx: 1.9, rz: 1.48, height: 0.84 },
+  { cx: -8.78, cz: -1.55, rx: 1.25, rz: 1.05, height: 0.54 },
+  { cx: -6.92, cz: -2.32, rx: 1.32, rz: 0.98, height: 0.48 },
+  { cx: -6.25, cz: -1.32, rx: 1.02, rz: 0.88, height: 0.62 },
+  { cx: -7.25, cz: -0.95, rx: 1.15, rz: 0.78, height: 0.28 },
+];
+
+function evaluateSleighSnowbankHeight(x, z) {
+  let sumSq = 0;
+  for (let i = 0; i < SLEIGH_DRIFT_LOBES.length; i++) {
+    const lobe = SLEIGH_DRIFT_LOBES[i];
+    const u = Math.hypot((x - lobe.cx) / lobe.rx, (z - lobe.cz) / lobe.rz);
+    if (u < 1) {
+      const h = lobe.height * Math.pow(0.5 * (1 + Math.cos(Math.PI * u)), 1.5);
+      sumSq += h * h;
+    }
   }
+  return Math.sqrt(sumSq);
+}
+
+function createSmoothSnowbankMesh(snowMat) {
+  const centerX = -7.6;
+  const centerZ = -1.78;
+  const geo = new THREE.PlaneGeometry(5.0, 3.6, 48, 36);
+  geo.rotateX(-Math.PI / 2);
+
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const snowGround = new THREE.Color(0xdbe8f5);
+  const snowLight = new THREE.Color(0xe9f2fb);
+  const tmpColor = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    const wx = pos.getX(i) + centerX;
+    const wz = pos.getZ(i) + centerZ;
+    const h = evaluateSleighSnowbankHeight(wx, wz);
+    const groundY = getGroundHeight(wx, wz);
+    const sink = 0.025 * (1 - Math.min(1, h / 0.08));
+    pos.setXYZ(i, wx, groundY + h - sink, wz);
+
+    tmpColor.copy(snowGround).lerp(snowLight, Math.min(1, h / 0.85) * 0.72);
+    colors[i * 3] = tmpColor.r;
+    colors[i * 3 + 1] = tmpColor.g;
+    colors[i * 3 + 2] = tmpColor.b;
+  }
+
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
+
   const mesh = new THREE.Mesh(geo, snowMat);
-  mesh.scale.set(scale[0], scale[1], scale[2]);
   mesh.receiveShadow = true;
   mesh.castShadow = true;
   return mesh;
@@ -922,10 +1050,10 @@ export function createSantaSleighScene() {
     metalness: 0.02,
   });
   const snowMat = new THREE.MeshStandardMaterial({
-    color: 0xe8f1fa,
-    roughness: 0.9,
-    metalness: 0.0,
-    flatShading: true,
+    vertexColors: true,
+    roughness: 0.88,
+    metalness: 0.04,
+    flatShading: false,
   });
   const sackMat = new THREE.MeshStandardMaterial({
     color: 0x8f6239,
@@ -938,31 +1066,14 @@ export function createSantaSleighScene() {
     metalness: 0.15,
   });
 
-  // 1. Tumpukan salju bervariasi (sculpted low-poly drifts: tinggi, sedang & gumpalan kecil)
-  const snowbank = new THREE.Group();
-  const driftSpecs = [
-    { pos: [-7.95, 0.02, -2.05], scale: [1.65, 0.95, 1.4], seed: 0.3 },
-    { pos: [-8.75, -0.02, -1.65], scale: [1.15, 0.72, 1.05], seed: 1.7 },
-    { pos: [-7.05, 0.0, -2.35], scale: [1.3, 0.68, 1.05], seed: 2.8 },
-    // Gundukan landai depan-kanan tempat topi Santa mendarat
-    { pos: [-6.25, -0.02, -1.32], scale: [0.95, 0.74, 0.85], seed: 4.1 },
-    { pos: [-7.25, -0.06, -0.78], scale: [0.88, 0.42, 0.72], seed: 5.3 },
-    // Gumpalan salju terlempar di sekitar titik jatuh
-    { pos: [-8.35, -0.04, -0.68], scale: [0.58, 0.34, 0.52], seed: 6.4 },
-    { pos: [-5.88, -0.04, -1.92], scale: [0.54, 0.38, 0.48], seed: 7.2 },
-    { pos: [-6.75, -0.05, -0.62], scale: [0.42, 0.24, 0.36], seed: 8.5 },
-  ];
-  for (const d of driftSpecs) {
-    const mound = createSculptedSnowDrift(1.0, d.scale, d.seed, snowMat);
-    mound.position.set(d.pos[0], d.pos[1], d.pos[2]);
-    snowbank.add(mound);
-  }
-  group.add(snowbank);
+  // 1. Gundukan salju menyatu halus di sekitar sleigh (cosine-bell heightfield)
+  group.add(createSmoothSnowbankMesh(snowMat));
 
   // 2. Topi Natal Santa tergeletak jelas di atas tumpukan salju di sebelah sleigh
   const santaHat = createSantaHat();
   santaHat.scale.setScalar(1.35);
-  santaHat.position.set(-6.25, 0.72, -1.32);
+  const hatY = getGroundHeight(-6.25, -1.32) + evaluateSleighSnowbankHeight(-6.25, -1.32);
+  santaHat.position.set(-6.25, hatY - 0.015, -1.32);
   santaHat.rotation.set(0.18, 0.72, -0.22);
   group.add(santaHat);
 
@@ -1032,10 +1143,28 @@ export function createSantaSleighScene() {
   seat.position.set(0, 0.5, -0.35);
   sleigh.add(seat);
 
+  // Palang kait depan emas + 3 cincin pengikat tali kendali antar runner sleigh
+  const hitchBar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.032, 0.032, 0.98, 10),
+    goldMat
+  );
+  hitchBar.rotation.z = Math.PI / 2;
+  hitchBar.position.set(0, 0.25, 0.9);
+  hitchBar.castShadow = true;
+  sleigh.add(hitchBar);
+
+  const hitchRingGeo = new THREE.TorusGeometry(0.052, 0.014, 8, 14);
+  for (const rx of [-0.26, 0, 0.26]) {
+    const ring = new THREE.Mesh(hitchRingGeo, goldMat);
+    ring.position.set(rx, 0.25, 0.92);
+    sleigh.add(ring);
+  }
+
   // Karung kado terguling di samping sleigh di salju
   const sack = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), sackMat);
   sack.scale.set(1.08, 1.15, 0.95);
-  sack.position.set(-6.68, 0.34, -1.78);
+  const sackY = getGroundHeight(-6.68, -1.78) + evaluateSleighSnowbankHeight(-6.68, -1.78);
+  sack.position.set(-6.68, sackY + 0.16, -1.78);
   sack.rotation.set(0.55, 0.4, -0.6);
   sack.castShadow = true;
   group.add(sack);
@@ -1044,6 +1173,11 @@ export function createSantaSleighScene() {
   sleigh.position.set(-7.55, 0.62, -1.62);
   sleigh.rotation.set(0.32, 0.35, -2.05);
   group.add(sleigh);
+  sleigh.updateMatrixWorld(true);
+
+  // Titik kait nyata di palang depan sleigh setelah transformasi terbalik (bebas melayang!)
+  const hitchLeftTeam = new THREE.Vector3(0, 0.25, 0.92).applyMatrix4(sleigh.matrixWorld);
+  const hitchRightTeam = new THREE.Vector3(-0.26, 0.25, 0.92).applyMatrix4(sleigh.matrixWorld);
 
   // 4. Empat rusa besar yang aman & gagah berdiri tegak di depan sleigh
   const reindeerSpecs = [
@@ -1053,31 +1187,60 @@ export function createSantaSleighScene() {
     { x: -6.4, z: 1.85, rotY: 0.3, rudolph: true, phase: 4.1 },
   ];
 
-  const hitchOrigin = new THREE.Vector3(-7.35, 0.42, -0.95);
   const reindeers = reindeerSpecs.map((spec) => {
     const r = createBigReindeer(spec.rudolph);
     r.group.position.set(spec.x, 0, spec.z);
     r.group.rotation.y = spec.rotY;
     group.add(r.group);
+    r.group.updateMatrixWorld(true);
 
-    // Tali kendali (rein) melengkung kendor ke tanah dari sleigh ke harness rusa
-    const targetChest = new THREE.Vector3(
-      spec.x + Math.sin(spec.rotY) * 0.25,
-      0.86,
-      spec.z + Math.cos(spec.rotY) * 0.25
-    );
-    const mid = hitchOrigin.clone().lerp(targetChest, 0.5);
-    mid.y = Math.min(mid.y, 0.38);
-    const reinCurve = new THREE.CatmullRomCurve3([hitchOrigin.clone(), mid, targetChest]);
+    return { ...r, phase: spec.phase };
+  });
+
+  function localToGroup(reindeerGroup, lx, ly, lz) {
+    return new THREE.Vector3(lx, ly, lz).applyMatrix4(reindeerGroup.matrixWorld);
+  }
+
+  function addTraceCurve(points) {
+    for (let i = 1; i < points.length - 1; i++) {
+      const p = points[i];
+      const minGroundY =
+        getGroundHeight(p.x, p.z) + evaluateSleighSnowbankHeight(p.x, p.z) + 0.07;
+      p.y = Math.max(p.y, minGroundY);
+    }
+    const reinCurve = new THREE.CatmullRomCurve3(points);
     const rein = new THREE.Mesh(
-      new THREE.TubeGeometry(reinCurve, 14, 0.018, 6, false),
+      new THREE.TubeGeometry(reinCurve, 20, 0.015, 6, false),
       reinMat
     );
     rein.castShadow = true;
     group.add(rein);
+  }
 
-    return { ...r, phase: spec.phase };
-  });
+  // Pasang tali tarik ganda (side traces) di sisi kiri & kanan tiap rusa — tidak menembus bokong/ekor
+  const columns = [
+    { hitch: hitchLeftTeam, rear: reindeers[0].group, front: reindeers[2].group },
+    { hitch: hitchRightTeam, rear: reindeers[1].group, front: reindeers[3].group },
+  ];
+  for (const col of columns) {
+    for (const side of [-1, 1]) {
+      const p0 = col.hitch.clone();
+      const pRearCenter = localToGroup(col.rear, 0, 0.81, -0.24);
+      const pFlankRear = localToGroup(col.rear, side * 0.285, 0.81, -0.24);
+      const pChestRear = localToGroup(col.rear, side * 0.255, 0.84, 0.24);
+      const pMidSleigh = p0.clone().lerp(pFlankRear, 0.52);
+      pMidSleigh.y -= 0.1;
+      pMidSleigh.x += (pFlankRear.x - pRearCenter.x) * 0.35;
+      pMidSleigh.z += (pFlankRear.z - pRearCenter.z) * 0.35;
+      addTraceCurve([p0, pMidSleigh, pFlankRear, pChestRear]);
+
+      const pFlankFront = localToGroup(col.front, side * 0.285, 0.81, -0.24);
+      const pChestFront = localToGroup(col.front, side * 0.255, 0.84, 0.24);
+      const pMidGap = pChestRear.clone().lerp(pFlankFront, 0.5);
+      pMidGap.y -= 0.08;
+      addTraceCurve([pChestRear, pMidGap, pFlankFront, pChestFront]);
+    }
+  }
 
   function update(elapsedTime) {
     for (const r of reindeers) {
@@ -1088,4 +1251,250 @@ export function createSantaSleighScene() {
   }
 
   return { group, update };
+}
+
+function createCorkTexture() {
+  const w = 256;
+  const h = 160;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#b98b5b';
+  ctx.fillRect(0, 0, w, h);
+
+  // Bintik gabus lembut menggunakan fillRect (kompatibel dengan mock canvas test)
+  for (let i = 0; i < 220; i++) {
+    const sx = ((i * 53 + 17) % (w - 8)) + 2;
+    const sy = ((i * 37 + 11) % (h - 8)) + 2;
+    const sw = 2 + (i % 5);
+    const sh = 2 + ((i * 3) % 4);
+    ctx.fillStyle = i % 3 === 0 ? '#a67647' : i % 3 === 1 ? '#c99c6b' : '#95683d';
+    ctx.fillRect(sx, sy, sw, sh);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createBulletinBoard(spec) {
+  const group = new THREE.Group();
+  group.name = 'bulletin-board';
+
+  const woodDarkMat = new THREE.MeshStandardMaterial({
+    color: 0x4b2f1f,
+    roughness: 0.86,
+    metalness: 0.04,
+  });
+  const woodWarmMat = new THREE.MeshStandardMaterial({
+    color: 0x7a4e30,
+    roughness: 0.82,
+    metalness: 0.04,
+  });
+  const stoneMat = new THREE.MeshStandardMaterial({
+    color: 0x565d68,
+    roughness: 0.92,
+    metalness: 0.04,
+    flatShading: true,
+  });
+  const snowMat = new THREE.MeshStandardMaterial({
+    color: 0xe8f1fa,
+    roughness: 0.88,
+    metalness: 0.04,
+  });
+  const pineMat = new THREE.MeshStandardMaterial({
+    color: 0x1b5e36,
+    roughness: 0.84,
+    metalness: 0.02,
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xf0c44d,
+    roughness: 0.3,
+    metalness: 0.72,
+  });
+  const corkMat = new THREE.MeshStandardMaterial({
+    map: createCorkTexture(),
+    roughness: 0.92,
+    metalness: 0.0,
+  });
+
+  const boardY = spec.boardCenterY;
+  const topY = boardY + spec.boardHeight / 2;
+  const bottomY = boardY - spec.boardHeight / 2;
+  const postX = spec.boardWidth / 2 + 0.14;
+  const postH = topY + 0.28;
+
+  // 1. Pondasi batu & 2 tiang kayu utama kokoh (diturunkan dari ukuran spec)
+  const postGeo = new THREE.CylinderGeometry(0.105, 0.12, postH, 10);
+  const plinthGeo = new THREE.CylinderGeometry(0.18, 0.24, 0.3, 8);
+  for (const side of [-1, 1]) {
+    const px = side * postX;
+    const plinth = new THREE.Mesh(plinthGeo, stoneMat);
+    plinth.position.set(px, 0.14, 0);
+    plinth.castShadow = true;
+    plinth.receiveShadow = true;
+    group.add(plinth);
+
+    const post = new THREE.Mesh(postGeo, woodDarkMat);
+    post.position.set(px, postH / 2 - 0.05, 0);
+    post.castShadow = true;
+    post.receiveShadow = true;
+    group.add(post);
+  }
+
+  // Palang pengikat bawah
+  const tieBar = new THREE.Mesh(
+    new THREE.BoxGeometry(spec.boardWidth + 0.36, 0.12, 0.12),
+    woodDarkMat
+  );
+  tieBar.position.set(0, bottomY - 0.12, 0);
+  tieBar.castShadow = true;
+  group.add(tieBar);
+
+  // 2. Bingkai & papan gabus (corkboard) menghadap +Z lokal
+  const backing = new THREE.Mesh(
+    new THREE.BoxGeometry(spec.boardWidth + 0.16, spec.boardHeight + 0.16, 0.1),
+    woodDarkMat
+  );
+  backing.position.set(0, boardY, 0.01);
+  backing.castShadow = true;
+  backing.receiveShadow = true;
+  group.add(backing);
+
+  const cork = new THREE.Mesh(
+    new THREE.BoxGeometry(spec.boardWidth - 0.02, spec.boardHeight - 0.02, 0.045),
+    corkMat
+  );
+  cork.position.set(0, boardY, 0.062);
+  cork.receiveShadow = true;
+  group.add(cork);
+
+  // 4 list bingkai kayu hangat mengelilingi gabus
+  const railH = new THREE.BoxGeometry(spec.boardWidth + 0.22, 0.11, 0.088);
+  const topRail = new THREE.Mesh(railH, woodWarmMat);
+  topRail.position.set(0, topY + 0.035, 0.082);
+  topRail.castShadow = true;
+  group.add(topRail);
+
+  const bottomRail = new THREE.Mesh(railH, woodWarmMat);
+  bottomRail.position.set(0, bottomY - 0.035, 0.082);
+  bottomRail.castShadow = true;
+  group.add(bottomRail);
+
+  const railV = new THREE.BoxGeometry(0.11, spec.boardHeight + 0.1, 0.088);
+  for (const side of [-1, 1]) {
+    const vRail = new THREE.Mesh(railV, woodWarmMat);
+    vRail.position.set(side * (spec.boardWidth / 2 + 0.035), boardY, 0.082);
+    vRail.castShadow = true;
+    group.add(vRail);
+  }
+
+  // Rak kecil di bawah papan untuk aksen paku/kapur
+  const ledge = new THREE.Mesh(
+    new THREE.BoxGeometry(spec.boardWidth + 0.16, 0.06, 0.18),
+    woodWarmMat
+  );
+  ledge.position.set(0, bottomY - 0.05, 0.14);
+  ledge.castShadow = true;
+  ledge.receiveShadow = true;
+  group.add(ledge);
+
+  // 3. Atap pelana kayu bertumpuk salju tebal (rapat langsung di atas bingkai)
+  const roofW = spec.boardWidth + 0.84;
+  const roofSlopeD = 0.64;
+  const roofGeo = new THREE.BoxGeometry(roofW, 0.088, roofSlopeD);
+  const snowRoofGeo = new THREE.BoxGeometry(roofW + 0.06, 0.065, roofSlopeD + 0.05);
+  for (const side of [-1, 1]) {
+    const slope = new THREE.Mesh(roofGeo, woodDarkMat);
+    slope.position.set(0, topY + 0.36, side * 0.25);
+    slope.rotation.x = side * 0.52;
+    slope.castShadow = true;
+    slope.receiveShadow = true;
+    group.add(slope);
+
+    const snowSlab = new THREE.Mesh(snowRoofGeo, snowMat);
+    snowSlab.position.set(0, topY + 0.415, side * 0.26);
+    snowSlab.rotation.x = side * 0.52;
+    snowSlab.receiveShadow = true;
+    group.add(snowSlab);
+  }
+
+  const ridge = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.068, 0.068, roofW + 0.08, 8),
+    woodWarmMat
+  );
+  ridge.rotation.z = Math.PI / 2;
+  ridge.position.set(0, topY + 0.52, 0);
+  group.add(ridge);
+
+  // 4. Garland pinus & 13 lampu hangat di sepanjang lis depan atap
+  const garland = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.058, 0.058, spec.boardWidth + 0.42, 8),
+    pineMat
+  );
+  garland.rotation.z = Math.PI / 2;
+  garland.position.set(0, topY + 0.19, 0.34);
+  group.add(garland);
+
+  const bulbMat = new THREE.MeshStandardMaterial({
+    color: 0xffe8a6,
+    emissive: 0xffc656,
+    emissiveIntensity: 1.55,
+    roughness: 0.22,
+  });
+  const bulbGeo = new THREE.SphereGeometry(0.036, 8, 8);
+  const bulbCount = 13;
+  for (let i = 0; i < bulbCount; i++) {
+    const t = i / (bulbCount - 1) - 0.5;
+    const bulb = new THREE.Mesh(bulbGeo, bulbMat);
+    bulb.position.set(
+      t * (spec.boardWidth + 0.14),
+      topY + 0.13 - Math.abs(Math.sin(i * 1.1)) * 0.03,
+      0.38
+    );
+    group.add(bulb);
+  }
+
+  // Aksen paku emas kecil di sudut bingkai
+  const cornerPinGeo = new THREE.SphereGeometry(0.028, 8, 6);
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      const stud = new THREE.Mesh(cornerPinGeo, goldMat);
+      stud.position.set(
+        sx * (spec.boardWidth / 2 + 0.035),
+        boardY + sy * (spec.boardHeight / 2 + 0.035),
+        0.13
+      );
+      group.add(stud);
+    }
+  }
+
+  // 1 lampu baca hangat lembut menerangi papan mading di malam hari
+  const boardLight = new THREE.PointLight(0xffd28a, 6.5, 7.5, 1.5);
+  boardLight.position.set(0, topY + 0.14, 0.82);
+  group.add(boardLight);
+
+  // Collider tak terlihat di muka papan gabus untuk menempel & menggeser kertas pesan
+  const colliderMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(spec.pinHalfWidth * 2, spec.pinHalfHeight * 2),
+    new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide })
+  );
+  colliderMesh.position.set(0, boardY, spec.boardSurfaceZ);
+  colliderMesh.name = 'bulletin-board-collider';
+  colliderMesh.userData = {
+    placementZone: 'board',
+  };
+  group.add(colliderMesh);
+
+  group.position.set(spec.x, 0, spec.z);
+  group.rotation.y = spec.rotationY;
+
+  function update(elapsedTime) {
+    bulbMat.emissiveIntensity = 1.48 + Math.sin(elapsedTime * 2.4) * 0.14;
+    boardLight.intensity = 6.3 + Math.sin(elapsedTime * 1.9 + 0.5) * 0.4;
+  }
+
+  return { group, colliderMesh, update };
 }

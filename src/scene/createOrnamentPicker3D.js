@@ -17,6 +17,8 @@ function getShowcaseScale(typeId) {
       return 2.05;
     case 'gift':
       return 1.65;
+    case 'paper':
+      return 1.85;
     default:
       return 1.95;
   }
@@ -34,6 +36,8 @@ function centerShowcaseVisual(visual, typeId) {
 
   if (typeId === 'carrot') {
     visual.rotation.set(0.35, -0.5, 0.25);
+  } else if (typeId === 'paper') {
+    visual.rotation.set(-0.08, 0.22, -0.04);
   }
 }
 
@@ -193,6 +197,10 @@ export function createOrnamentPicker3D({ onConfirm, onOpenChange } = {}) {
   rimLight.position.set(-5, 3, -4);
   scene.add(rimLight);
 
+  const fillLight = new THREE.DirectionalLight(0xffe8cc, 0.48);
+  fillLight.position.set(-3, -3, 6);
+  scene.add(fillLight);
+
   // Closed floating 3D ornament box trigger
   const box = createOpenOrnamentBox();
   scene.add(box.root);
@@ -248,9 +256,10 @@ export function createOrnamentPicker3D({ onConfirm, onOpenChange } = {}) {
   dreamPreviewGroup.add(dreamHaloRing);
   scene.add(dreamPreviewGroup);
 
-  // Build 10 ornament slots (2 rows x 5 columns)
-  const colX = [-2.4, -1.2, 0, 1.2, 2.4];
-  const rowY = [1.05, -0.35];
+  // Build 11 ornament slots centered cleanly in 2 rows (6 + 5)
+  const slotSpacing = 1.08;
+  const topRowCount = Math.min(6, ORNAMENT_TYPES.length);
+  const bottomRowCount = Math.max(0, ORNAMENT_TYPES.length - topRowCount);
   const slotRingMatActive = new THREE.MeshStandardMaterial({
     color: 0xffe28a,
     emissive: 0xd9a838,
@@ -263,11 +272,13 @@ export function createOrnamentPicker3D({ onConfirm, onOpenChange } = {}) {
   const invisibleMat = new THREE.MeshBasicMaterial({ visible: false });
 
   const ornamentSlots = ORNAMENT_TYPES.map((type, idx) => {
-    const col = idx % 5;
-    const row = Math.floor(idx / 5);
+    const isTop = idx < topRowCount;
+    const rowCount = isTop ? topRowCount : bottomRowCount;
+    const col = isTop ? idx : idx - topRowCount;
+    const rowStartX = -((rowCount - 1) * slotSpacing) / 2;
     const slotGroup = new THREE.Group();
-    const baseY = rowY[row];
-    slotGroup.position.set(colX[col], baseY, 0);
+    const baseY = isTop ? 1.02 : -0.28;
+    slotGroup.position.set(rowStartX + col * slotSpacing, baseY, 0);
 
     const spinPivot = new THREE.Group();
     slotGroup.add(spinPivot);
@@ -382,7 +393,7 @@ export function createOrnamentPicker3D({ onConfirm, onOpenChange } = {}) {
     box.root.position.set(0, boxBaseY, 0);
 
     const fitScale = Math.min(
-      Math.min(visW * 0.88, 7.6) / 6.2,
+      Math.min(visW * 0.88, 7.6) / 6.8,
       Math.min(visH * 0.86, 5.8) / 5.2
     );
     showcaseGroup.scale.setScalar(Math.max(0.45, fitScale));

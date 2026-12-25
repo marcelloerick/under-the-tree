@@ -4,6 +4,7 @@ import { TextGeometry } from 'three/examples/jsm/geometries/TextGeometry.js';
 import gentilisBoldData from 'three/examples/fonts/gentilis_bold.typeface.json';
 import {
   BENCH_SPECS,
+  BULLETIN_BOARD_SPEC,
   CAMPFIRE_LOG_SEATS,
   CAMPFIRE_SPEC,
   FLAT_CLEARING_RADIUS,
@@ -16,24 +17,35 @@ import {
   getGroundHeight,
 } from './placementLayout.js';
 import {
+  createBulletinBoard,
   createGramophone,
   createSantaSleighScene,
   createStoneCampfire,
 } from './createParkProps.js';
+import {
+  createChristmasWreath,
+  createChurchDecor,
+} from './createChurchDecor.js';
 
 function createSnowTerrainGeometry() {
   const radii = [
     0,
-    3.2,
-    5.2,
-    8.6,
+    2.5,
+    4.5,
+    6.8,
+    8.8,
     FLAT_CLEARING_RADIUS,
-    12.0,
-    14.8,
-    18.2,
-    22.5,
+    12.2,
+    14.5,
+    17.2,
+    20.4,
+    24.0,
     28.0,
-    36.0,
+    32.5,
+    37.5,
+    43.0,
+    49.0,
+    58.0,
   ];
   const segments = 96;
   const positions = [];
@@ -801,6 +813,51 @@ function createWoodenBench(spec) {
   backrestSnow.position.set(0, 0.18 + backHeight * 0.42 + 0.072, 0);
   backGroup.add(backrestSnow);
 
+  // Garland daun pinus + lampu hangat + pita merah-emas di sepanjang sandaran bangku jemaat
+  const garlandMat = new THREE.MeshStandardMaterial({
+    color: 0x1b5e36,
+    roughness: 0.84,
+    metalness: 0.02,
+  });
+  const garlandBulbMat = new THREE.MeshStandardMaterial({
+    color: 0xffe8a6,
+    emissive: 0xffc656,
+    emissiveIntensity: 1.4,
+    roughness: 0.22,
+  });
+  const garlandBowMat = new THREE.MeshStandardMaterial({
+    color: 0xb81d2c,
+    roughness: 0.56,
+    metalness: 0.1,
+  });
+  const garlandY = 0.18 + backHeight * 0.42 + 0.015;
+  const garlandBar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.036, 0.036, width * 0.94, 8),
+    garlandMat
+  );
+  garlandBar.rotation.z = Math.PI / 2;
+  garlandBar.position.set(0, garlandY, 0.035);
+  backGroup.add(garlandBar);
+
+  for (let b = 0; b < 5; b++) {
+    const bx = -width * 0.36 + (b / 4) * (width * 0.72);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), garlandBulbMat);
+    bulb.position.set(bx, garlandY - 0.012, 0.072);
+    backGroup.add(bulb);
+  }
+
+  for (const side of [-1, 1]) {
+    const bowDot = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.016, 6, 12), garlandBowMat);
+    bowDot.position.set(side * (width * 0.42), garlandY, 0.055);
+    backGroup.add(bowDot);
+  }
+
+  // Wreath Natal melingkar di tengah sandaran bangku (aman di luar area collider dudukan)
+  const benchWreath = createChristmasWreath(0.18);
+  benchWreath.position.set(0, 0.29, -0.045);
+  benchWreath.rotation.y = Math.PI;
+  backGroup.add(benchWreath);
+
   // Kaki & sandaran tangan kiri/kanan bertumpu rapi di atas dek kayu alcove bench
   const legBaseY = WALKWAY_BOUNDS.surfaceY;
   const frontLegHeight = seatY - legBaseY;
@@ -1019,6 +1076,27 @@ function createPlacementHighlights(scene) {
     group.add(lMesh);
   }
 
+  // Highlight lembut untuk muka papan mading Natal
+  const boardHLGeo = new THREE.PlaneGeometry(
+    BULLETIN_BOARD_SPEC.pinHalfWidth * 2,
+    BULLETIN_BOARD_SPEC.pinHalfHeight * 2
+  );
+  const cosB = Math.cos(BULLETIN_BOARD_SPEC.rotationY);
+  const sinB = Math.sin(BULLETIN_BOARD_SPEC.rotationY);
+  const bz = BULLETIN_BOARD_SPEC.boardSurfaceZ + 0.008;
+  const bWorldX = BULLETIN_BOARD_SPEC.x + bz * sinB;
+  const bWorldZ = BULLETIN_BOARD_SPEC.z + bz * cosB;
+  const boardHL = new THREE.Mesh(boardHLGeo, seatMat);
+  boardHL.position.set(bWorldX, BULLETIN_BOARD_SPEC.boardCenterY, bWorldZ);
+  boardHL.rotation.y = BULLETIN_BOARD_SPEC.rotationY;
+  group.add(boardHL);
+
+  const boardEdges = new THREE.EdgesGeometry(boardHLGeo);
+  const boardBorder = new THREE.LineSegments(boardEdges, seatBorderMat);
+  boardBorder.position.set(bWorldX, BULLETIN_BOARD_SPEC.boardCenterY, bWorldZ);
+  boardBorder.rotation.y = BULLETIN_BOARD_SPEC.rotationY;
+  group.add(boardBorder);
+
   // 3. Pesisir salju depan pohon liar (gradasi lembut memudar ke luar)
   const edgeSize = 256;
   const edgeCanvas = document.createElement('canvas');
@@ -1102,7 +1180,7 @@ function createPlacementHighlights(scene) {
 
 export function createEnvironment(scene) {
   scene.background = new THREE.Color(0x060e1c);
-  scene.fog = new THREE.FogExp2(0x060e1c, 0.026);
+  scene.fog = new THREE.FogExp2(0x060e1c, 0.019);
 
   // Pencahayaan malam yang hangat & lembut menjangkau jalan setapak, bench & pohon liar
   const hemiLight = new THREE.HemisphereLight(0x6e92c9, 0x22334d, 0.86);
@@ -1151,7 +1229,7 @@ export function createEnvironment(scene) {
   for (let i = 0; i < starCount; i++) {
     const theta = Math.random() * Math.PI * 2;
     const phi = Math.acos(Math.random() * 0.88);
-    const radius = 30 + Math.random() * 14;
+    const radius = 56 + Math.random() * 18;
     starPositions[i * 3] = Math.sin(phi) * Math.cos(theta) * radius;
     starPositions[i * 3 + 1] = Math.cos(phi) * radius + 2;
     starPositions[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * radius;
@@ -1202,9 +1280,16 @@ export function createEnvironment(scene) {
   const gramophone = createGramophone(GRAMOPHONE_SPEC);
   scene.add(gramophone.group);
 
+  // Papan mading pesan Natal di salju lapang dekat api unggun
+  const bulletinBoard = createBulletinBoard(BULLETIN_BOARD_SPEC);
+  scene.add(bulletinBoard.group);
+
   // Adegan sleigh Santa terperosok ke tumpukan salju + 4 rusa besar yang aman
   const sleighScene = createSantaSleighScene();
   scene.add(sleighScene.group);
+
+  // Hiasan Natal Gereja: Gua Natal/Crèche, Altar & kain tematik, salib, lilin, candelabra, bunga, wreath, dan banner "Selamat Natal"
+  const churchDecor = createChurchDecor(scene);
 
   // Collider area salju bawah pohon (di dalam lingkar batu, di luar batang & kado)
   const treeBaseGeo = new THREE.RingGeometry(
@@ -1244,9 +1329,13 @@ export function createEnvironment(scene) {
   };
   scene.add(wildEdgeCollider);
 
-  // Pohon-pohon pinus liar bersalju tanpa lampu di sekeliling taman
+  // Pohon-pohon pinus liar bersalju tanpa lampu di sekeliling taman (selalu berdiri di atas lereng bukit salju)
   for (const treeSpec of WILD_TREES) {
     const pine = createWildPineTree(treeSpec);
+    pine.position.y = Math.max(
+      treeSpec.y,
+      churchDecor.getSurfaceHeightAt(treeSpec.x, treeSpec.z) - 0.15
+    );
     scene.add(pine);
   }
 
@@ -1315,13 +1404,16 @@ export function createEnvironment(scene) {
     skyText.update(elapsedTime);
     campfire.update(dt, elapsedTime);
     gramophone.update(dt, elapsedTime);
+    bulletinBoard.update(elapsedTime);
     sleighScene.update(elapsedTime);
+    churchDecor.update(dt, elapsedTime);
     placementHighlights.update(elapsedTime);
   }
 
   const placementColliders = [
     ...benchColliders,
     ...campfire.seatColliders,
+    bulletinBoard.colliderMesh,
     walkway.colliderMesh,
     ...walkway.bayColliders,
     treeBaseCollider,

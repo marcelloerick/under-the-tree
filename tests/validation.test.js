@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ORNAMENT_TYPE_IDS } from '../src/config/constants.js';
+import { boardLocalToWorld } from '../src/scene/placementLayout.js';
 import {
   containsProfanity,
   sanitizeMessage,
@@ -20,8 +21,8 @@ describe('validation', () => {
     expect(containsProfanity('Selamat Natal penuh kasih dan damai')).toBe(false);
   });
 
-  it('accepts valid Indonesian messages and all 10 ornament types', () => {
-    expect(ORNAMENT_TYPE_IDS).toHaveLength(10);
+  it('accepts valid Indonesian messages and all 11 ornament types', () => {
+    expect(ORNAMENT_TYPE_IDS).toHaveLength(11);
     for (const type of ORNAMENT_TYPE_IDS) {
       const res = validateCreatePayload({
         message: 'Semoga tahun 2027 penuh sukacita!',
@@ -86,6 +87,11 @@ describe('validation', () => {
     ).toBe(true);
     expect(
       validatePositionPayload({ x: 0, y: 0.47, z: 6.8, editToken: 'abc123' }).ok
+    ).toBe(true);
+    // Bulletin board note coordinate should be accepted
+    const boardPos = boardLocalToWorld(0.2, 0.1);
+    expect(
+      validatePositionPayload({ ...boardPos, editToken: 'abc123' }).ok
     ).toBe(true);
 
     // Outside clearing radius or too high outside tree should be rejected

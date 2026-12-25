@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
   BENCH_SPECS,
+  BULLETIN_BOARD_SPEC,
   CAMPFIRE_LOG_SEATS,
   CAMPFIRE_SPEC,
   FLAT_CLEARING_RADIUS,
   FLOOR_GIFT_SPECS,
   GRAMOPHONE_SPEC,
+  NATIVITY_SCENE_SPEC,
   OUTER_PLACEMENT_BOUNDS,
   SLEIGH_SCENE_SPEC,
   WALKWAY_BOUNDS,
   WILD_TREES,
+  WISE_MEN_MOUND_SPEC,
+  boardLocalToWorld,
   classifyPlacementZone,
   findBenchAt,
   getGroundHeight,
@@ -95,6 +99,30 @@ describe('placementLayout', () => {
     expect(
       classifyPlacementZone(SLEIGH_SCENE_SPEC.anchorX, 0, SLEIGH_SCENE_SPEC.anchorZ)
     ).toBeNull();
+
+    expect(
+      isBlockedBySceneProp(NATIVITY_SCENE_SPEC.x, NATIVITY_SCENE_SPEC.z)
+    ).toBe(true);
+    expect(
+      classifyPlacementZone(NATIVITY_SCENE_SPEC.x, 0, NATIVITY_SCENE_SPEC.z)
+    ).toBeNull();
+
+    expect(
+      isBlockedBySceneProp(WISE_MEN_MOUND_SPEC.x, WISE_MEN_MOUND_SPEC.z)
+    ).toBe(true);
+    expect(
+      classifyPlacementZone(WISE_MEN_MOUND_SPEC.x, 0, WISE_MEN_MOUND_SPEC.z)
+    ).toBeNull();
+
+    // Bulletin board footprint blocks ground placement, while its corkboard face is zone 'board'
+    expect(
+      isBlockedBySceneProp(BULLETIN_BOARD_SPEC.x, BULLETIN_BOARD_SPEC.z)
+    ).toBe(true);
+    expect(
+      classifyPlacementZone(BULLETIN_BOARD_SPEC.x, 0, BULLETIN_BOARD_SPEC.z)
+    ).toBeNull();
+    const pinSpot = boardLocalToWorld(0.3, -0.1);
+    expect(classifyPlacementZone(pinSpot.x, pinSpot.y, pinSpot.z)).toBe('board');
 
     expect(isBlockedBySceneProp(4.35, 0)).toBe(false);
 

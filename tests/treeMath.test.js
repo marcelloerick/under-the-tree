@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TREE_BOUNDS } from '../src/config/constants.js';
 import {
+  computeBoardSpawnPosition,
   computeGroundSpawnPosition,
   computeInitialOrnamentPosition,
   computeSpiralPosition,
@@ -11,7 +12,14 @@ import {
   normalizeOrnamentPosition,
   projectToTreeSurface,
 } from '../src/scene/treeMath.js';
-import { BENCH_SPECS, WALKWAY_BOUNDS } from '../src/scene/placementLayout.js';
+import {
+  BENCH_SPECS,
+  BULLETIN_BOARD_SPEC,
+  WALKWAY_BOUNDS,
+  boardLocalToWorld,
+  classifyPlacementZone,
+  worldToBoardLocal,
+} from '../src/scene/placementLayout.js';
 
 describe('treeMath', () => {
   it('decreases radius monotonically from minY to maxY and clamps out-of-range y', () => {
@@ -116,5 +124,23 @@ describe('treeMath', () => {
 
     const baublePos = computeInitialOrnamentPosition(0, 'bauble');
     expect(Math.hypot(baublePos.x, baublePos.z)).toBeLessThan(TREE_BOUNDS.baseRadius + 0.5);
+
+    const paperPos = computeInitialOrnamentPosition(0, 'paper');
+    expect(classifyPlacementZone(paperPos.x, paperPos.y, paperPos.z)).toBe('board');
+
+    // Out-of-edge board coordinate snaps cleanly back to the pin area & boardSurfaceZ
+    const nearEdge = boardLocalToWorld(
+      BULLETIN_BOARD_SPEC.pinHalfWidth + 0.05,
+      BULLETIN_BOARD_SPEC.pinHalfHeight + 0.04,
+      BULLETIN_BOARD_SPEC.boardSurfaceZ + 0.12
+    );
+    const normalizedBoard = normalizeOrnamentPosition(nearEdge.x, nearEdge.y, nearEdge.z);
+    const localNorm = worldToBoardLocal(normalizedBoard.x, normalizedBoard.y, normalizedBoard.z);
+    expect(Math.abs(localNorm.lx)).toBeLessThanOrEqual(BULLETIN_BOARD_SPEC.pinHalfWidth + 0.001);
+    expect(Math.abs(localNorm.ly)).toBeLessThanOrEqual(BULLETIN_BOARD_SPEC.pinHalfHeight + 0.001);
+    expect(localNorm.lz).toBeCloseTo(BULLETIN_BOARD_SPEC.boardSurfaceZ, 3);
+
+    const gridPos = computeBoardSpawnPosition(7);
+    expect(classifyPlacementZone(gridPos.x, gridPos.y, gridPos.z)).toBe('board');
   });
 });

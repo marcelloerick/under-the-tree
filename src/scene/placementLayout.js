@@ -151,6 +151,82 @@ export const SLEIGH_SCENE_SPEC = {
   },
 };
 
+export const NATIVITY_SCENE_SPEC = {
+  id: 'nativity-creche',
+  x: 19.2,
+  z: -8.2,
+  rotationY: -0.98,
+  blockRect: {
+    minX: 14.5,
+    maxX: 25.5,
+    minZ: -13.5,
+    maxZ: -3.5,
+  },
+};
+
+export const WISE_MEN_MOUND_SPEC = {
+  id: 'wise-men-mound',
+  x: 16.5,
+  z: 22.5,
+  rotationY: Math.atan2(NATIVITY_SCENE_SPEC.x - 16.5, NATIVITY_SCENE_SPEC.z - 22.5),
+  blockRect: {
+    minX: 6.5,
+    maxX: 26.5,
+    minZ: 12.5,
+    maxZ: 32.5,
+  },
+};
+
+export const BULLETIN_BOARD_SPEC = {
+  id: 'bulletin-board',
+  x: 0,
+  z: 7.65,
+  // Local +Z menghadap lurus ke arah pohon utama & jalan setapak batu (0, 0, 0)
+  rotationY: Math.PI,
+  boardWidth: 3.3,
+  boardHeight: 1.88,
+  boardCenterY: 1.78,
+  boardSurfaceZ: 0.095,
+  pinHalfWidth: 1.52,
+  pinHalfHeight: 0.82,
+  blockHalfWidth: 1.88,
+  blockHalfDepth: 0.52,
+};
+
+export function worldToBoardLocal(x, y, z) {
+  const spec = BULLETIN_BOARD_SPEC;
+  const dx = x - spec.x;
+  const dz = z - spec.z;
+  const cos = Math.cos(spec.rotationY);
+  const sin = Math.sin(spec.rotationY);
+  return {
+    lx: dx * cos - dz * sin,
+    ly: y - spec.boardCenterY,
+    lz: dx * sin + dz * cos,
+  };
+}
+
+export function boardLocalToWorld(lx, ly, lz = BULLETIN_BOARD_SPEC.boardSurfaceZ) {
+  const spec = BULLETIN_BOARD_SPEC;
+  const cos = Math.cos(spec.rotationY);
+  const sin = Math.sin(spec.rotationY);
+  return {
+    x: round4(spec.x + lx * cos + lz * sin),
+    y: round4(spec.boardCenterY + ly),
+    z: round4(spec.z - lx * sin + lz * cos),
+  };
+}
+
+export function isOnBulletinBoard(x, y, z, padding = 0.08) {
+  const spec = BULLETIN_BOARD_SPEC;
+  const { lx, ly, lz } = worldToBoardLocal(x, y, z);
+  return (
+    Math.abs(lx) <= spec.pinHalfWidth + padding &&
+    Math.abs(ly) <= spec.pinHalfHeight + padding &&
+    Math.abs(lz - spec.boardSurfaceZ) <= 0.24
+  );
+}
+
 function generateWildTrees() {
   const rng = createMulberry32(20261225);
   const trees = [];
@@ -267,6 +343,21 @@ export function isBlockedBySceneProp(x, z) {
   if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) {
     return true;
   }
+  const nat = NATIVITY_SCENE_SPEC.blockRect;
+  if (x >= nat.minX && x <= nat.maxX && z >= nat.minZ && z <= nat.maxZ) {
+    return true;
+  }
+  const mound = WISE_MEN_MOUND_SPEC.blockRect;
+  if (x >= mound.minX && x <= mound.maxX && z >= mound.minZ && z <= mound.maxZ) {
+    return true;
+  }
+  const boardLocal = worldToBoardLocal(x, 0, z);
+  if (
+    Math.abs(boardLocal.lx) <= BULLETIN_BOARD_SPEC.blockHalfWidth &&
+    Math.abs(boardLocal.lz) <= BULLETIN_BOARD_SPEC.blockHalfDepth
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -290,6 +381,10 @@ export function classifyPlacementZone(x, y, z) {
   }
 
   const r = Math.hypot(x, z);
+
+  if (isOnBulletinBoard(x, y, z)) {
+    return 'board';
+  }
 
   if (
     r <= TREE_BOUNDS.baseRadius + 0.8 &&

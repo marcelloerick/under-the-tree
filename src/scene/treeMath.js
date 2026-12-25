@@ -1,11 +1,19 @@
-import { GROUND_DEFAULT_ORNAMENT_TYPES, TREE_BOUNDS, TREE_TIERS } from '../config/constants.js';
 import {
+  BOARD_DEFAULT_ORNAMENT_TYPES,
+  GROUND_DEFAULT_ORNAMENT_TYPES,
+  TREE_BOUNDS,
+  TREE_TIERS,
+} from '../config/constants.js';
+import {
+  BULLETIN_BOARD_SPEC,
   OUTER_PLACEMENT_BOUNDS,
   WALKWAY_BOUNDS,
+  boardLocalToWorld,
   classifyPlacementZone,
   findBenchAt,
   isBlockedBySceneProp,
   isBlockedByWildTreeTrunk,
+  worldToBoardLocal,
 } from './placementLayout.js';
 
 const GOLDEN_ANGLE = 2.399963229728653;
@@ -115,6 +123,12 @@ export function isValidOrnamentPosition(x, y, z) {
 
 export function normalizeOrnamentPosition(x, y, z) {
   const zone = classifyPlacementZone(x, y, z);
+  if (zone === 'board') {
+    const local = worldToBoardLocal(x, y, z);
+    const lx = clamp(local.lx, -BULLETIN_BOARD_SPEC.pinHalfWidth, BULLETIN_BOARD_SPEC.pinHalfWidth);
+    const ly = clamp(local.ly, -BULLETIN_BOARD_SPEC.pinHalfHeight, BULLETIN_BOARD_SPEC.pinHalfHeight);
+    return boardLocalToWorld(lx, ly, BULLETIN_BOARD_SPEC.boardSurfaceZ);
+  }
   if (zone === 'tree_base') {
     return {
       x: round4(x),
@@ -155,7 +169,26 @@ export function computeGroundSpawnPosition(index) {
   return { x: 4.35, y: round4(WALKWAY_BOUNDS.surfaceY), z: 0 };
 }
 
+export function computeBoardSpawnPosition(index) {
+  const safeIndex = Math.max(0, Math.floor(Number(index) || 0));
+  const cols = 8;
+  const rows = 4;
+  const slot = safeIndex % (cols * rows);
+  const col = slot % cols;
+  const row = Math.floor(slot / cols);
+  const cellX = ((col + 0.5) / cols - 0.5) * (BULLETIN_BOARD_SPEC.pinHalfWidth * 1.9);
+  const cellY = (0.5 - (row + 0.5) / rows) * (BULLETIN_BOARD_SPEC.pinHalfHeight * 1.85);
+  const jitterX = Math.sin(safeIndex * 2.3 + 0.7) * 0.045;
+  const jitterY = Math.cos(safeIndex * 1.9 + 0.3) * 0.04;
+  const lx = clamp(cellX + jitterX, -BULLETIN_BOARD_SPEC.pinHalfWidth, BULLETIN_BOARD_SPEC.pinHalfWidth);
+  const ly = clamp(cellY + jitterY, -BULLETIN_BOARD_SPEC.pinHalfHeight, BULLETIN_BOARD_SPEC.pinHalfHeight);
+  return boardLocalToWorld(lx, ly, BULLETIN_BOARD_SPEC.boardSurfaceZ);
+}
+
 export function computeInitialOrnamentPosition(index, ornamentType) {
+  if (BOARD_DEFAULT_ORNAMENT_TYPES.has(ornamentType)) {
+    return computeBoardSpawnPosition(index);
+  }
   if (GROUND_DEFAULT_ORNAMENT_TYPES.has(ornamentType)) {
     return computeGroundSpawnPosition(index);
   }

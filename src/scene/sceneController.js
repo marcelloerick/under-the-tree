@@ -16,10 +16,13 @@ import {
 } from './createOrnaments.js';
 import { createOrnamentPicker3D } from './createOrnamentPicker3D.js';
 import {
+  BULLETIN_BOARD_SPEC,
   SNOWMAN_NOSE_LOCAL_OFFSET,
   WALKWAY_BOUNDS,
+  boardLocalToWorld,
   classifyPlacementZone,
   findBenchAt,
+  worldToBoardLocal,
 } from './placementLayout.js';
 import {
   isValidOrnamentPosition,
@@ -396,6 +399,24 @@ export function createSceneController(
         }
 
         const zone = obj.userData?.placementZone;
+        if (zone === 'board' && entry.data?.ornament_type === 'paper') {
+          const local = worldToBoardLocal(pt.x, pt.y, pt.z);
+          const lx = THREE.MathUtils.clamp(
+            local.lx,
+            -BULLETIN_BOARD_SPEC.pinHalfWidth,
+            BULLETIN_BOARD_SPEC.pinHalfWidth
+          );
+          const ly = THREE.MathUtils.clamp(
+            local.ly,
+            -BULLETIN_BOARD_SPEC.pinHalfHeight,
+            BULLETIN_BOARD_SPEC.pinHalfHeight
+          );
+          const boardCoords = boardLocalToWorld(lx, ly, BULLETIN_BOARD_SPEC.boardSurfaceZ);
+          applyOrnamentPlacementPose(entry.group, boardCoords, { zone: 'board' });
+          dragCurrentPos = boardCoords;
+          return;
+        }
+
         if (zone === 'bench') {
           const benchCoords = {
             x: pt.x,
@@ -648,9 +669,27 @@ export function createSceneController(
     if (wasSelected) onDeselectOrnament?.();
   }
 
+  function focusBulletinBoard() {
+    const camWorld = boardLocalToWorld(0, 0.22, 4.7);
+    const targetWorld = boardLocalToWorld(0, 0.08, 0);
+    focusAnim = {
+      startPos: camera.position.clone(),
+      endPos: new THREE.Vector3(camWorld.x, camWorld.y, camWorld.z),
+      startTarget: controls.target.clone(),
+      endTarget: new THREE.Vector3(targetWorld.x, targetWorld.y, targetWorld.z),
+      progress: 0,
+    };
+    controls.autoRotate = false;
+  }
+
   function focusOrnament(id) {
     const entry = ornamentMap.get(id);
     if (!entry) return;
+
+    if (entry.group.userData?.activeZone === 'board') {
+      focusBulletinBoard();
+      return;
+    }
 
     const pos = entry.group.position.clone();
     const horizontalRadius = Math.hypot(pos.x, pos.z);
@@ -701,6 +740,9 @@ export function createSceneController(
     picker3D.setBoxVisible(false);
     environment.setPlacementHighlightsVisible(true);
     tree.setPlacementHighlight(true);
+    if (classifyPlacementZone(entry.data.x, entry.data.y, entry.data.z) === 'board') {
+      focusBulletinBoard();
+    }
     return { ...dragOriginalPos };
   }
 

@@ -114,17 +114,22 @@ export function createSceneController(
   const ornamentsGroup = new THREE.Group();
   scene.add(ornamentsGroup);
 
+  const overlayScene = new THREE.Scene();
+  overlayScene.add(new THREE.AmbientLight(0xffffff, 1.45));
+  const overlayDirLight = new THREE.DirectionalLight(0xfff4e0, 1.35);
+  overlayScene.add(overlayDirLight);
+
   const halo = createSelectionHalo();
-  scene.add(halo);
+  overlayScene.add(halo);
 
   const dragActions3D = createDragActionButtons3D();
-  scene.add(dragActions3D.group);
+  overlayScene.add(dragActions3D.group);
 
   const grabHandle3D = createGrabHandle3D();
-  scene.add(grabHandle3D.group);
+  overlayScene.add(grabHandle3D.group);
 
   const trashHandle3D = createTrashHandle3D();
-  scene.add(trashHandle3D.group);
+  overlayScene.add(trashHandle3D.group);
 
   const picker3D = createOrnamentPicker3D({
     onConfirm: (selection) => onPickOrnament?.(selection),
@@ -886,6 +891,22 @@ export function createSceneController(
 
     controls.update();
     composer.render();
+
+    if (
+      halo.visible ||
+      dragActions3D.group.visible ||
+      grabHandle3D.group.visible ||
+      trashHandle3D.group.visible
+    ) {
+      overlayDirLight.position.copy(camera.position);
+      overlayDirLight.position.y += 3;
+      const prevAutoClear = renderer.autoClear;
+      renderer.setRenderTarget(null);
+      renderer.autoClear = false;
+      renderer.clearDepth();
+      renderer.render(overlayScene, camera);
+      renderer.autoClear = prevAutoClear;
+    }
 
     const dreamModalEl = document.getElementById('dream-modal');
     const dreamSlotEl = document.getElementById('dream-ornament-slot');

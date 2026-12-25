@@ -651,87 +651,95 @@ function createFigure(
     fig.add(cape);
   }
 
-  // Lengan & tangan berartikulasi mengikuti pose
-  const sleeveGeo = new THREE.CapsuleGeometry(h * 0.038, h * 0.16, 6, 8);
+  // Lengan & tangan berartikulasi (2 segmen terhubung langsung bahu -> siku -> tangan)
+  const armMat = cloakMat || robeMat;
+  const sleeveRadius = h * 0.038;
+  const upAxis = new THREE.Vector3(0, 1, 0);
+  const shoulderGeo = new THREE.SphereGeometry(sleeveRadius * 1.08, 10, 8);
+  const elbowGeo = new THREE.SphereGeometry(sleeveRadius, 10, 8);
   const handGeo = new THREE.SphereGeometry(h * 0.038, 10, 8);
-  const addArm = (px, py, pz, rx, ry, rz, handPos) => {
-    const sleeve = new THREE.Mesh(sleeveGeo, cloakMat || robeMat);
-    sleeve.position.set(px, py, pz);
-    sleeve.rotation.set(rx, ry, rz);
-    sleeve.castShadow = true;
-    fig.add(sleeve);
 
-    const hand = new THREE.Mesh(handGeo, skinMat);
-    hand.position.set(handPos[0], handPos[1], handPos[2]);
-    fig.add(hand);
+  const addLimbSegment = (start, end, radiusTop, radiusBottom) => {
+    const dir = new THREE.Vector3().subVectors(end, start);
+    const len = dir.length();
+    if (len <= 0.0001) return;
+    const seg = new THREE.Mesh(
+      new THREE.CylinderGeometry(radiusTop, radiusBottom, len, 10),
+      armMat
+    );
+    seg.position.copy(start).add(end).multiplyScalar(0.5);
+    seg.quaternion.setFromUnitVectors(upAxis, dir.normalize());
+    seg.castShadow = true;
+    fig.add(seg);
+  };
+
+  const addArticulatedArm = (shoulderArr, elbowArr, handArr) => {
+    const shoulder = new THREE.Vector3(shoulderArr[0], shoulderArr[1], shoulderArr[2]);
+    const elbow = new THREE.Vector3(elbowArr[0], elbowArr[1], elbowArr[2]);
+    const hand = new THREE.Vector3(handArr[0], handArr[1], handArr[2]);
+
+    const shoulderCap = new THREE.Mesh(shoulderGeo, armMat);
+    shoulderCap.position.copy(shoulder);
+    shoulderCap.castShadow = true;
+    fig.add(shoulderCap);
+
+    addLimbSegment(shoulder, elbow, sleeveRadius * 1.05, sleeveRadius);
+
+    const elbowJoint = new THREE.Mesh(elbowGeo, armMat);
+    elbowJoint.position.copy(elbow);
+    elbowJoint.castShadow = true;
+    fig.add(elbowJoint);
+
+    addLimbSegment(elbow, hand, sleeveRadius, sleeveRadius * 0.94);
+
+    const handMesh = new THREE.Mesh(handGeo, skinMat);
+    handMesh.position.copy(hand);
+    handMesh.castShadow = true;
+    fig.add(handMesh);
   };
 
   if (pose === 'staff') {
     const s = staffSide;
     // Tangan memegang tongkat di samping depan
-    addArm(
-      s * h * 0.175,
-      h * 0.56,
-      h * 0.055,
-      0.42,
-      0,
-      s * -0.35,
-      [s * h * 0.2, h * 0.54, h * 0.09]
+    addArticulatedArm(
+      [s * h * 0.132, h * 0.635, h * 0.005],
+      [s * h * 0.185, h * 0.525, -h * 0.01],
+      [s * h * 0.2, h * 0.545, h * 0.09]
     );
     // Lengan satunya terlipat lembut di dada
-    addArm(
-      -s * h * 0.115,
-      h * 0.56,
-      h * 0.095,
-      0.92,
-      0,
-      s * 0.68,
-      [-s * h * 0.03, h * 0.54, h * 0.165]
+    addArticulatedArm(
+      [-s * h * 0.132, h * 0.635, h * 0.005],
+      [-s * h * 0.165, h * 0.525, h * 0.075],
+      [-s * h * 0.035, h * 0.545, h * 0.175]
     );
   } else if (pose === 'gift') {
     for (const side of [-1, 1]) {
-      addArm(
-        side * h * 0.135,
-        h * 0.56,
-        h * 0.11,
-        1.08,
-        side * -0.22,
-        side * -0.25,
-        [side * h * 0.08, h * 0.53, h * 0.2]
+      addArticulatedArm(
+        [side * h * 0.132, h * 0.635, h * 0.005],
+        [side * h * 0.17, h * 0.525, h * 0.08],
+        [side * h * 0.085, h * 0.525, h * 0.205]
       );
     }
   } else if (pose === 'point') {
     // Lengan kiri menyangga kotak hadiah emas
-    addArm(
-      -h * 0.125,
-      h * 0.55,
-      h * 0.115,
-      1.05,
-      0.22,
-      0.34,
-      [-h * 0.06, h * 0.52, h * 0.195]
+    addArticulatedArm(
+      [-h * 0.132, h * 0.635, h * 0.005],
+      [-h * 0.17, h * 0.525, h * 0.085],
+      [-h * 0.075, h * 0.525, h * 0.205]
     );
     // Lengan kanan terangkat menunjuk ke arah Bintang & Goa Natal
-    addArm(
-      h * 0.175,
-      h * 0.68,
-      h * 0.135,
-      0.95,
-      0,
-      -0.26,
-      [h * 0.205, h * 0.77, h * 0.235]
+    addArticulatedArm(
+      [h * 0.132, h * 0.635, h * 0.005],
+      [h * 0.175, h * 0.69, h * 0.105],
+      [h * 0.205, h * 0.775, h * 0.23]
     );
   } else {
     // 'pray': kedua tangan tertangkup rapi di tengah dada
     for (const side of [-1, 1]) {
-      addArm(
-        side * h * 0.095,
-        h * 0.56,
-        h * 0.11,
-        1.04,
-        side * -0.28,
-        side * -0.68,
-        [side * h * 0.015, h * 0.54, h * 0.185]
+      addArticulatedArm(
+        [side * h * 0.132, h * 0.635, h * 0.005],
+        [side * h * 0.165, h * 0.525, h * 0.085],
+        [side * h * 0.024, h * 0.545, h * 0.185]
       );
     }
   }

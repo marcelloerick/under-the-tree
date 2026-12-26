@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { createEnvironment } from './createEnvironment.js';
 import { createTree } from './createTree.js';
+import { createAOPass } from './graphics/lightingAndGI.js';
 import {
   applyOrnamentPlacementPose,
   createDragActionButtons3D,
@@ -64,7 +65,7 @@ export function createSceneController(
     antialias: true,
     powerPreference: 'high-performance',
   });
-  const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.25);
   const initWidth = container.clientWidth;
   const initHeight = Math.max(1, container.clientHeight);
   renderer.setPixelRatio(pixelRatio);
@@ -76,7 +77,7 @@ export function createSceneController(
   container.appendChild(renderer.domElement);
 
   // Post-processing HDR selective bloom agar cahaya memancar asli dari teks 3D & lampu
-  const samples = Math.min(4, renderer.capabilities.maxSamples || 0);
+  const samples = 0;
   const renderTarget = new THREE.WebGLRenderTarget(
     initWidth * pixelRatio,
     initHeight * pixelRatio,
@@ -89,6 +90,10 @@ export function createSceneController(
   composer.setPixelRatio(pixelRatio);
   composer.setSize(initWidth, initHeight);
   composer.addPass(new RenderPass(scene, camera));
+  const gtaoPass = createAOPass(scene, camera, initWidth, initHeight);
+  if (gtaoPass) {
+    composer.addPass(gtaoPass);
+  }
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(initWidth, initHeight),
     0.55,
@@ -109,8 +114,10 @@ export function createSceneController(
   controls.autoRotate = true;
   controls.autoRotateSpeed = 0.35;
 
-  const environment = createEnvironment(scene);
-  const tree = createTree(scene);
+  const environment = createEnvironment(scene, renderer);
+  const tree = createTree(scene, environment.textures || null);
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   const ornamentsGroup = new THREE.Group();
   scene.add(ornamentsGroup);
 
@@ -383,6 +390,7 @@ export function createSceneController(
                 snowmanNoseTarget: noseTarget,
               });
               dragCurrentPos = snappedCoords;
+              renderer.shadowMap.needsUpdate = true;
               return;
             }
           }
@@ -400,6 +408,7 @@ export function createSceneController(
           const projected = projectToTreeSurface(pt.x, pt.y, pt.z);
           applyOrnamentPlacementPose(entry.group, projected, { zone: 'tree' });
           dragCurrentPos = projected;
+          renderer.shadowMap.needsUpdate = true;
           return;
         }
 
@@ -419,6 +428,7 @@ export function createSceneController(
           const boardCoords = boardLocalToWorld(lx, ly, BULLETIN_BOARD_SPEC.boardSurfaceZ);
           applyOrnamentPlacementPose(entry.group, boardCoords, { zone: 'board' });
           dragCurrentPos = boardCoords;
+          renderer.shadowMap.needsUpdate = true;
           return;
         }
 
@@ -431,6 +441,7 @@ export function createSceneController(
           const bench = findBenchAt(benchCoords.x, benchCoords.z, 0.14);
           applyOrnamentPlacementPose(entry.group, benchCoords, { zone: 'bench', bench });
           dragCurrentPos = benchCoords;
+          renderer.shadowMap.needsUpdate = true;
           return;
         }
 
@@ -442,6 +453,7 @@ export function createSceneController(
           };
           applyOrnamentPlacementPose(entry.group, walkwayCoords, { zone: 'walkway' });
           dragCurrentPos = walkwayCoords;
+          renderer.shadowMap.needsUpdate = true;
           return;
         }
 
@@ -450,6 +462,7 @@ export function createSceneController(
             const baseCoords = { x: pt.x, y: 0, z: pt.z };
             applyOrnamentPlacementPose(entry.group, baseCoords, { zone: 'tree_base' });
             dragCurrentPos = baseCoords;
+            renderer.shadowMap.needsUpdate = true;
             return;
           }
         }
@@ -459,6 +472,7 @@ export function createSceneController(
             const edgeCoords = { x: pt.x, y: 0, z: pt.z };
             applyOrnamentPlacementPose(entry.group, edgeCoords, { zone: 'wild_edge' });
             dragCurrentPos = edgeCoords;
+            renderer.shadowMap.needsUpdate = true;
             return;
           }
         }
@@ -606,6 +620,9 @@ export function createSceneController(
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
     composer.setSize(w, h);
+    if (gtaoPass?.setSize) {
+      gtaoPass.setSize(Math.max(1, Math.floor(w * 0.375)), Math.max(1, Math.floor(h * 0.375)));
+    }
     bloomPass.setSize(w, h);
     picker3D.resize(w, h);
   }
@@ -630,6 +647,7 @@ export function createSceneController(
       upsertOrnament(item, { skipCarrotRefresh: true });
     }
     refreshCarrotPoses();
+    renderer.shadowMap.needsUpdate = true;
   }
 
   function upsertOrnament(ornament, { skipCarrotRefresh = false } = {}) {
@@ -656,6 +674,7 @@ export function createSceneController(
     if (!skipCarrotRefresh && ornament.ornament_type === 'snowman') {
       refreshCarrotPoses();
     }
+    renderer.shadowMap.needsUpdate = true;
   }
 
   function removeOrnament(id) {
@@ -671,6 +690,7 @@ export function createSceneController(
     grabHandle3D.group.visible = false;
     trashHandle3D.group.visible = false;
     refreshCarrotPoses();
+    renderer.shadowMap.needsUpdate = true;
     if (wasSelected) onDeselectOrnament?.();
   }
 
@@ -774,6 +794,7 @@ export function createSceneController(
     picker3D.setBoxVisible(pickerBoxAllowed);
     controls.enabled = true;
     renderer.domElement.style.cursor = 'default';
+    renderer.shadowMap.needsUpdate = true;
   }
 
   function cancelDragMode() {
@@ -805,6 +826,10 @@ export function createSceneController(
 
   function animate(now) {
     animFrameId = requestAnimationFrame(animate);
+    if (document.hidden) {
+      lastTime = now;
+      return;
+    }
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
     const elapsedTime = now / 1000;
@@ -940,6 +965,7 @@ export function createSceneController(
     window.removeEventListener('resize', handleResize);
     picker3D.dispose();
     controls.dispose();
+    environment.dispose?.();
     composer.dispose();
     renderTarget.dispose();
     renderer.dispose();

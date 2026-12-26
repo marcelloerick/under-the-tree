@@ -4,6 +4,11 @@ import {
   WISE_MEN_MOUND_SPEC,
   getGroundHeight,
 } from './placementLayout.js';
+import {
+  applyEdgeWear,
+  applySubsurfaceScattering,
+} from './graphics/materialEnhancements.js';
+import { applyRockDisplacement } from './graphics/terrainSplatting.js';
 
 // Palet warna liturgi Natal gereja: merah, hijau, emas, dan putih
 const LITURGICAL = {
@@ -27,8 +32,8 @@ const LITURGICAL = {
   emerald: 0x1f6b48,
 };
 
-function createSharedMats() {
-  return {
+function createSharedMats(textures = null) {
+  const mats = {
     red: new THREE.MeshStandardMaterial({
       color: LITURGICAL.red,
       roughness: 0.62,
@@ -234,6 +239,45 @@ function createSharedMats() {
       metalness: 0.08,
     }),
   };
+
+  if (textures) {
+    if (textures.woodNormal) {
+      mats.woodDark.normalMap = textures.woodNormal;
+      mats.woodWarm.normalMap = textures.woodNormal;
+      mats.woodLight.normalMap = textures.woodNormal;
+    }
+    if (textures.hayNormal) {
+      mats.hay.normalMap = textures.hayNormal;
+      mats.hayLight.normalMap = textures.hayNormal;
+      mats.hayDeep.normalMap = textures.hayNormal;
+    }
+    if (textures.snowNormal) {
+      mats.snow.normalMap = textures.snowNormal;
+    }
+  }
+
+  applySubsurfaceScattering(mats.wax, {
+    sssColor: 0xffcf7a,
+    distortion: 0.35,
+    power: 2.0,
+    scale: 0.65,
+  });
+  applySubsurfaceScattering(mats.redBright, {
+    sssColor: 0xff6b6b,
+    distortion: 0.25,
+    power: 2.2,
+    scale: 0.32,
+  });
+  applySubsurfaceScattering(mats.snow, {
+    sssColor: 0xbfdcf7,
+    distortion: 0.22,
+    power: 2.5,
+    scale: 0.38,
+  });
+  applyEdgeWear(mats.woodWarm, { edgeColor: 0xc2a27d, wearStrength: 0.28, wearSharpness: 2.8 });
+  applyEdgeWear(mats.iron, { edgeColor: 0x9aa4b2, wearStrength: 0.42, wearSharpness: 3.1 });
+
+  return mats;
 }
 
 function createBow(mat, accentMat = null, scale = 1) {
@@ -2046,6 +2090,8 @@ function createSculptedMountainGeo({
   const geo = new THREE.BufferGeometry();
   const positions = [];
   const colors = [];
+  const uvs = [];
+  const uv2s = [];
   const indices = [];
 
   // Warna salju diselaraskan persis dengan warna medan salju (0xdbe8f5)
@@ -2082,8 +2128,13 @@ function createSculptedMountainGeo({
   const sinR = Math.sin(rotY);
   const peakWorldY = wy + height * scale;
 
+  const invUvTile = 1 / 5.5;
+  const invBaseDiam = 1 / Math.max(1, baseRadius * 2);
+
   positions.push(0, height, 0);
   colors.push(snowLight.r, snowLight.g, snowLight.b);
+  uvs.push(0, 0);
+  uv2s.push(0.5, 0.5);
 
   for (let ri = 1; ri < rings.length; ri++) {
     const ring = rings[ri];
@@ -2114,9 +2165,10 @@ function createSculptedMountainGeo({
         const worldZ = wz + (-x * sinR + z * cosR) * scale;
         const groundWorldY = getGroundHeight(worldX, worldZ);
         const baseWorldY = groundWorldY - edgeSink * (1 - blend);
+        const ridgeDetail = Math.sin(a * 9 + seed * 1.7 + t * 5.0) * 0.012;
         const yJitterWorld = ring.isPlateau
           ? 0
-          : harmonic * height * scale * 0.02 * Math.sin(t * Math.PI);
+          : (harmonic * 0.036 + ridgeDetail) * height * scale * Math.sin(t * Math.PI);
         const worldY =
           baseWorldY + Math.max(0, peakWorldY - baseWorldY) * blend + yJitterWorld;
         y = (worldY - wy) / scale;
@@ -2125,13 +2177,16 @@ function createSculptedMountainGeo({
           Math.min(1, (worldY - groundWorldY) / Math.max(0.01, peakWorldY - groundWorldY))
         );
       } else {
+        const ridgeDetail = Math.sin(a * 9 + seed * 1.7 + t * 5.0) * 0.012;
         const yJitter = ring.isPlateau
           ? 0
-          : harmonic * height * 0.02 * Math.sin(t * Math.PI);
+          : (harmonic * 0.036 + ridgeDetail) * height * Math.sin(t * Math.PI);
         y = -edgeSink * (1 - blend) + (height + edgeSink * (1 - blend)) * blend + yJitter;
         normY = Math.max(0, Math.min(1, y / Math.max(0.01, height)));
       }
       positions.push(x, y, z);
+      uvs.push(x * scale * invUvTile, z * scale * invUvTile);
+      uv2s.push((x + baseRadius) * invBaseDiam, (z + baseRadius) * invBaseDiam);
 
       // Gradasi salju halus tanpa garis batu gelap keras
       if (snowLine <= 0.05) {
@@ -2184,6 +2239,8 @@ function createSculptedMountainGeo({
 
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('uv2', new THREE.Float32BufferAttribute(uv2s, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -2290,7 +2347,7 @@ function createOrganicCaveDomeGeo(radius, heightScale, depthScale, seed = 1.7) {
   return geo;
 }
 
-function buildNativityCreche(mats, mountainMat, flames, stars, registerHill) {
+function buildNativityCreche(mats, mountainMat, flames, stars, registerHill, textures = null) {
   const root = new THREE.Group();
   root.name = 'nativity-creche';
 
@@ -2332,6 +2389,10 @@ function buildNativityCreche(mats, mountainMat, flames, stars, registerHill) {
     flatShading: true,
   });
   const rockMats = [rockDarkMat, rockMidMat, rockWarmMat];
+  for (const rm of rockMats) {
+    applyRockDisplacement(rm, textures, { scale: 0.055, bias: -0.015 });
+    applyEdgeWear(rm, { edgeColor: 0xcad6e3, wearStrength: 0.36, wearSharpness: 2.4 });
+  }
   const boulderGeo = new THREE.DodecahedronGeometry(1, 0);
 
   // Batu bersalju menyatu lewat vertex color (tanpa topi terpisah agar tidak pernah mengambang/tembus)
@@ -2472,11 +2533,11 @@ function buildNativityCreche(mats, mountainMat, flames, stars, registerHill) {
 
   // Pegunungan salju lembut tepat DI BELAKANG dinding goa (local z = -8.2..-9.8 agar tidak bocor ke lantai kandang!)
   const backdropSpecs = [
-    { x: -6.0, z: -8.4, baseRadius: 5.6, height: 2.3, seed: 1.2, snowLine: 0.22 },
-    { x: -3.0, z: -9.2, baseRadius: 6.2, height: 2.9, seed: 2.4, snowLine: 0.22 },
-    { x: 0.4, z: -9.8, baseRadius: 7.0, height: 3.8, seed: 3.1, snowLine: 0.22 },
-    { x: 3.6, z: -9.0, baseRadius: 6.4, height: 3.4, seed: 4.5, snowLine: 0.22 },
-    { x: 6.6, z: -8.2, baseRadius: 5.6, height: 2.6, seed: 5.7, snowLine: 0.22 },
+    { x: -6.0, z: -8.4, baseRadius: 5.6, height: 2.3, seed: 1.2, snowLine: 0.38 },
+    { x: -3.0, z: -9.2, baseRadius: 6.2, height: 2.9, seed: 2.4, snowLine: 0.38 },
+    { x: 0.4, z: -9.8, baseRadius: 7.0, height: 3.8, seed: 3.1, snowLine: 0.38 },
+    { x: 3.6, z: -9.0, baseRadius: 6.4, height: 3.4, seed: 4.5, snowLine: 0.38 },
+    { x: 6.6, z: -8.2, baseRadius: 5.6, height: 2.6, seed: 5.7, snowLine: 0.38 },
   ];
   for (const sp of backdropSpecs) {
     const hillSpec = {
@@ -2489,8 +2550,8 @@ function buildNativityCreche(mats, mountainMat, flames, stars, registerHill) {
       topRadius: 0,
       height: sp.height,
       seed: sp.seed,
-      ridgeAmp: 0.08,
-      slopePower: 1.5,
+      ridgeAmp: 0.13,
+      slopePower: 1.22,
       edgeSink: 0.05,
     };
     const peakGeo = createSculptedMountainGeo({
@@ -3848,6 +3909,8 @@ function buildWiseMenTrail(mats, flames, getSurfaceHeightAt) {
 
   const positions = [];
   const colors = [];
+  const uvs = [];
+  const uv2s = [];
   const indices = [];
 
   const pt = new THREE.Vector3();
@@ -4171,7 +4234,211 @@ function buildWiseMenTrail(mats, flames, getSurfaceHeightAt) {
   return root;
 }
 
-function buildSurroundingLandscape(mats, mountainMat, registerHill, getSurfaceHeightAt) {
+function alpineHash2D(ix, iz) {
+  const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function alpineValueNoise2D(x, z) {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uz = fz * fz * (3 - 2 * fz);
+  const a = alpineHash2D(ix, iz);
+  const b = alpineHash2D(ix + 1, iz);
+  const c = alpineHash2D(ix, iz + 1);
+  const d = alpineHash2D(ix + 1, iz + 1);
+  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+}
+
+function alpineRidgedFbm2D(x, z, octaves = 4) {
+  let sum = 0;
+  let amp = 0.5;
+  let freq = 1;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    const n = alpineValueNoise2D(x * freq, z * freq);
+    const ridge = 1 - Math.abs(n * 2 - 1);
+    sum += ridge * ridge * amp;
+    norm += amp;
+    freq *= 2.04;
+    amp *= 0.5;
+  }
+  return norm > 0 ? sum / norm : 0;
+}
+
+function alpineSmoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0 || 1e-6)));
+  return t * t * (3 - 2 * t);
+}
+
+function alpineAngleDiff(a, b) {
+  let d = a - b;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return Math.abs(d);
+}
+
+const ALPINE_RING_MIN_R = 17.5;
+const ALPINE_RING_MAX_R = 46.5;
+
+function distanceToWiseMenTrail(wx, wz) {
+  let minSq = Infinity;
+  for (let i = 0; i < WISE_MEN_TRAIL_SAMPLES.length; i++) {
+    const p = WISE_MEN_TRAIL_SAMPLES[i];
+    const dx = wx - p.x;
+    const dz = wz - p.z;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < minSq) minSq = dSq;
+  }
+  return Math.sqrt(minSq);
+}
+
+function evaluateAlpineRingHeight(wx, wz) {
+  const r = Math.hypot(wx, wz);
+  if (r < ALPINE_RING_MIN_R || r > ALPINE_RING_MAX_R) {
+    return -Infinity;
+  }
+  const t = (r - ALPINE_RING_MIN_R) / (ALPINE_RING_MAX_R - ALPINE_RING_MIN_R);
+  // Profil radial lebih landai & ditanam sedikit di kaki dalam (t=0) agar menyatu tanpa garis potong
+  const innerBlend = alpineSmoothstep(0.0, 0.34, t);
+  const outerBlend = 1 - alpineSmoothstep(0.72, 1.0, t);
+  const radialEnvelope = innerBlend * outerBlend;
+
+  // Domain warping agar siluet puncak berlekuk organik, tidak pernah berbentuk piramida segitiga
+  const warpX = (alpineValueNoise2D(wx * 0.042 + 1.9, wz * 0.042 - 3.4) - 0.5) * 9.5;
+  const warpZ = (alpineValueNoise2D(wx * 0.042 - 5.1, wz * 0.042 + 2.7) - 0.5) * 9.5;
+  const qx = wx + warpX;
+  const qz = wz + warpZ;
+
+  const ridged = alpineRidgedFbm2D(qx * 0.052 + 3.1, qz * 0.052 - 2.4, 5);
+  const spurs = alpineRidgedFbm2D(qx * 0.115 - 7.3, qz * 0.115 + 5.2, 3);
+  const gullies = alpineValueNoise2D(qx * 0.18 + 9.2, qz * 0.18 - 4.8);
+  const foothillNoise = alpineValueNoise2D(wx * 0.07 - 2.1, wz * 0.07 + 6.3);
+  const macroPasses = 0.5 + 0.5 * Math.sin(Math.atan2(wz, wx) * 4.0 + 1.1);
+
+  let peakHeight =
+    2.6 +
+    (ridged * 8.4 + spurs * 2.9) * (0.58 + 0.42 * macroPasses) -
+    (1 - gullies) * 0.9 * alpineSmoothstep(0.18, 0.65, t) +
+    foothillNoise * 1.15 * (1 - t);
+
+  // Satu celah lembah alpin lebar & lembut di utara (antara Bulan & "Merry Christmas")
+  // agar tidak muncul tonjolan segitiga tunggal di antara dua redaman sempit
+  const angle = Math.atan2(wz, wx);
+  const northValley = 1 - alpineSmoothstep(0.25, 0.95, alpineAngleDiff(angle, -1.85));
+  peakHeight *= 1 - northValley * 0.42;
+
+  // Buka celah lembah alami di sekitar Kandang Natal, Bukit 3 Raja, dan jalan setapak Tiga Raja
+  const natDist = Math.hypot(wx - NATIVITY_SCENE_SPEC.x, wz - NATIVITY_SCENE_SPEC.z);
+  const moundDist = Math.hypot(wx - WISE_MEN_MOUND_SPEC.x, wz - WISE_MEN_MOUND_SPEC.z);
+  const trailDist = distanceToWiseMenTrail(wx, wz);
+  const natMask = alpineSmoothstep(9.0, 16.0, natDist);
+  const moundMask = alpineSmoothstep(10.5, 18.5, moundDist);
+  const trailMask = alpineSmoothstep(3.6, 9.5, trailDist);
+  peakHeight *= Math.min(natMask, moundMask, trailMask);
+
+  // Di t=0 tertanam sedikit di bawah getGroundHeight(wx, wz) agar menyatu mulus tanpa seam
+  const baseY = getGroundHeight(wx, wz) - 0.28 * (1 - innerBlend);
+  return baseY + Math.max(0, peakHeight) * radialEnvelope;
+}
+
+function createAlpineRangeRingGeo({ angularSegs = 220, radialSegs = 22 } = {}) {
+  const positions = [];
+  const uvs = [];
+  const uv2s = [];
+  const indices = [];
+
+  const invUvTile = 1 / 6.0;
+  const invDiam = 1 / (ALPINE_RING_MAX_R * 2);
+
+  for (let ai = 0; ai < angularSegs; ai++) {
+    const angle = (ai / angularSegs) * Math.PI * 2;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    for (let ri = 0; ri <= radialSegs; ri++) {
+      const t = ri / radialSegs;
+      const r = ALPINE_RING_MIN_R + t * (ALPINE_RING_MAX_R - ALPINE_RING_MIN_R);
+      const wx = cosA * r;
+      const wz = sinA * r;
+      const wy = evaluateAlpineRingHeight(wx, wz);
+      positions.push(wx, Number.isFinite(wy) ? wy : getGroundHeight(wx, wz), wz);
+      uvs.push(wx * invUvTile, wz * invUvTile);
+      uv2s.push((wx + ALPINE_RING_MAX_R) * invDiam, (wz + ALPINE_RING_MAX_R) * invDiam);
+    }
+  }
+
+  const rowLen = radialSegs + 1;
+  for (let ai = 0; ai < angularSegs; ai++) {
+    const nextAi = (ai + 1) % angularSegs;
+    for (let ri = 0; ri < radialSegs; ri++) {
+      const a = ai * rowLen + ri;
+      const b = nextAi * rowLen + ri;
+      const c = ai * rowLen + (ri + 1);
+      const d = nextAi * rowLen + (ri + 1);
+      indices.push(a, b, c);
+      indices.push(b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('uv2', new THREE.Float32BufferAttribute(uv2s, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  // Pewarnaan fisik 3-lapis: kaki salju terrain -> tebing granit/slate berstrata -> alur & punggungan salju
+  const normAttr = geo.attributes.normal;
+  const posAttr = geo.attributes.position;
+  const colors = [];
+  const terrainSnow = new THREE.Color(0xe4edf7);
+  const snowMid = new THREE.Color(0xe2eef9);
+  const snowPeak = new THREE.Color(0xf2f8ff);
+  const rockDark = new THREE.Color(0x2f3c50);
+  const rockMid = new THREE.Color(0x485870);
+  const rockLight = new THREE.Color(0x607188);
+  const tmpColor = new THREE.Color();
+  const rockCol = new THREE.Color();
+
+  for (let i = 0; i < posAttr.count; i++) {
+    const vx = posAttr.getX(i);
+    const vy = posAttr.getY(i);
+    const vz = posAttr.getZ(i);
+    const ny = Math.max(0, normAttr.getY(i));
+    const r = Math.hypot(vx, vz);
+    const t = Math.max(0, Math.min(1, (r - ALPINE_RING_MIN_R) / (ALPINE_RING_MAX_R - ALPINE_RING_MIN_R)));
+
+    // Kaki gunung menyatu 100% dengan warna salju terrain tanpa garis sambungan
+    const footBlend = alpineSmoothstep(0.0, 0.22, t);
+    const rockNoise = alpineValueNoise2D(vx * 0.14 + 4.7, vz * 0.14 - 3.1);
+    const strataWave = 0.5 + 0.5 * Math.sin(vy * 0.9 + rockNoise * 3.8);
+    const gullySnow = alpineSmoothstep(0.46, 0.72, alpineValueNoise2D(vx * 0.19 - 2.3, vz * 0.19 + 7.1));
+
+    const snowHeightMix = alpineSmoothstep(1.5, 9.0, vy);
+    tmpColor.copy(snowMid).lerp(snowPeak, snowHeightMix * 0.75);
+
+    const cliffMask =
+      (1 - alpineSmoothstep(0.54, 0.78, ny)) *
+      alpineSmoothstep(0.18, 0.36, t) *
+      (1 - gullySnow * 0.55);
+
+    if (cliffMask > 0.01) {
+      rockCol.copy(rockDark).lerp(rockMid, strataWave).lerp(rockLight, rockNoise * 0.38);
+      tmpColor.lerp(rockCol, cliffMask * 0.88);
+    }
+
+    // Blend akhir ke salju terrain di kaki gunung
+    tmpColor.lerp(terrainSnow, 1 - footBlend);
+    colors.push(tmpColor.r, tmpColor.g, tmpColor.b);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  return geo;
+}
+
+function buildSurroundingLandscape(mats, mountainMat, registerHill, getSurfaceHeightAt, textures = null) {
   const root = new THREE.Group();
   root.name = 'surrounding-alpine-landscape';
 
@@ -4195,19 +4462,19 @@ function buildSurroundingLandscape(mats, mountainMat, registerHill, getSurfaceHe
     return s - Math.floor(s);
   }
 
-  // 1. Perbukitan salju jarak menengah (r = 24..32.5) bebas dari kandang Natal & bukit 3 Raja
-  const hillCount = 16;
+  // 1. Perbukitan kaki sangat lembut sebagai transisi akrab menuju pegunungan alpin
+  const hillCount = 6;
   for (let i = 0; i < hillCount; i++) {
-    const angle = -Math.PI + (i / hillCount) * Math.PI * 2 + (seededRand(i, 1) - 0.5) * 0.16;
-    if (angleGap(angle, natAngle) < 0.3 || angleGap(angle, moundAngle) < 0.32) continue;
+    const angle = -Math.PI + (i / hillCount) * Math.PI * 2 + (seededRand(i, 1) - 0.5) * 0.2;
+    if (angleGap(angle, natAngle) < 0.34 || angleGap(angle, moundAngle) < 0.36) continue;
 
-    const r = 24.0 + seededRand(i, 2) * 8.5;
+    const r = 16.5 + seededRand(i, 2) * 4.0;
     const x = Math.cos(angle) * r;
     const z = Math.sin(angle) * r;
-    const baseRadius = 9.5 + seededRand(i, 4) * 4.0;
+    const baseRadius = 9.0 + seededRand(i, 4) * 3.5;
     if (
-      Math.hypot(x - NATIVITY_SCENE_SPEC.x, z - NATIVITY_SCENE_SPEC.z) < baseRadius + 9.5 ||
-      Math.hypot(x - WISE_MEN_MOUND_SPEC.x, z - WISE_MEN_MOUND_SPEC.z) < baseRadius + 13.5 ||
+      Math.hypot(x - NATIVITY_SCENE_SPEC.x, z - NATIVITY_SCENE_SPEC.z) < baseRadius + 9.0 ||
+      Math.hypot(x - WISE_MEN_MOUND_SPEC.x, z - WISE_MEN_MOUND_SPEC.z) < baseRadius + 12.5 ||
       isNearWiseMenTrail(x, z, baseRadius + 1.5)
     ) {
       continue;
@@ -4215,7 +4482,7 @@ function buildSurroundingLandscape(mats, mountainMat, registerHill, getSurfaceHe
 
     const y = getGroundHeight(x, z);
     const inCorridor = isInSkyTextCorridor(angle);
-    const height = inCorridor ? 1.15 + seededRand(i, 3) * 0.45 : 1.35 + seededRand(i, 3) * 1.45;
+    const height = inCorridor ? 0.45 + seededRand(i, 3) * 0.25 : 0.55 + seededRand(i, 3) * 0.4;
     const seed = 10 + i * 1.7;
 
     const hillSpec = {
@@ -4228,8 +4495,8 @@ function buildSurroundingLandscape(mats, mountainMat, registerHill, getSurfaceHe
       topRadius: 0,
       height,
       seed,
-      ridgeAmp: 0.06,
-      slopePower: 1.45,
+      ridgeAmp: 0.08,
+      slopePower: 1.85,
       edgeSink: 0.05,
     };
     const hillGeo = createSculptedMountainGeo({
@@ -4237,7 +4504,7 @@ function buildSurroundingLandscape(mats, mountainMat, registerHill, getSurfaceHe
       topRadius: 0,
       height: hillSpec.height,
       radialSegs: 28,
-      heightSegs: 11,
+      heightSegs: 10,
       seed: hillSpec.seed,
       snowLine: 0.02,
       ridgeAmp: hillSpec.ridgeAmp,
@@ -4253,55 +4520,93 @@ function buildSurroundingLandscape(mats, mountainMat, registerHill, getSurfaceHe
     registerHill(hillSpec);
   }
 
-  // 2. Lingkaran pegunungan alpin jauh 360° (r = 38..47.5) membingkai seluruh cakrawala
-  const farPeakCount = 22;
-  for (let i = 0; i < farPeakCount; i++) {
-    const angle = -Math.PI + (i / farPeakCount) * Math.PI * 2 + (seededRand(i, 5) - 0.5) * 0.12;
-    const r = 38.0 + seededRand(i, 6) * 9.5;
-    const x = Math.cos(angle) * r;
-    const z = Math.sin(angle) * r;
-    const y = getGroundHeight(x, z);
-    const inCorridor = isInSkyTextCorridor(angle);
-    const height = inCorridor ? 3.8 + seededRand(i, 7) * 1.4 : 5.4 + seededRand(i, 7) * 3.8;
-    const baseRadius = 16.5 + seededRand(i, 8) * 7.5;
-    const seed = 40 + i * 2.3;
+  // 2. Rangkaian pegunungan alpin 360° kontinu dengan triplanar snow-grain agar lereng curam tidak stretch
+  const alpineRangeMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.86,
+    metalness: 0.02,
+    flatShading: false,
+    map: textures?.snowAlbedo || null,
+    normalMap: textures?.snowNormal || null,
+    normalScale: new THREE.Vector2(1.1, 1.1),
+    roughnessMap: textures?.snowRoughness || null,
+  });
+  if (textures?.snowAlbedo) {
+    alpineRangeMat.customProgramCacheKey = () => 'alpine-triplanar-v1';
+    alpineRangeMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uAlpineSnowTex = { value: textures.snowAlbedo };
+      shader.uniforms.uAlpineTurbTex = { value: textures.turbulence || textures.snowAlbedo };
+      shader.uniforms.uAlpineScale = { value: 1 / 6.0 };
 
-    const peakSpec = {
-      wx: x,
-      wy: y,
-      wz: z,
-      rotY: 0,
-      scale: 1,
-      baseRadius,
-      topRadius: 0,
-      height,
-      seed,
-      ridgeAmp: 0.09,
-      slopePower: 1.55,
-      edgeSink: 0.06,
+      if (
+        shader.vertexShader.includes('#include <common>') &&
+        shader.vertexShader.includes('#include <worldpos_vertex>') &&
+        !shader.vertexShader.includes('vAlpineWorldPos')
+      ) {
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vAlpineWorldPos;
+varying vec3 vAlpineWorldNormal;`
+        );
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+vAlpineWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+vAlpineWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`
+        );
+      }
+
+      if (
+        shader.fragmentShader.includes('#include <common>') &&
+        shader.fragmentShader.includes('#include <color_fragment>') &&
+        !shader.fragmentShader.includes('alpineTriplanarBlock')
+      ) {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <common>',
+          `#include <common>
+uniform sampler2D uAlpineSnowTex;
+uniform sampler2D uAlpineTurbTex;
+uniform float uAlpineScale;
+varying vec3 vAlpineWorldPos;
+varying vec3 vAlpineWorldNormal;`
+        );
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+// alpineTriplanarBlock
+{
+  vec3 apW = pow(abs(normalize(vAlpineWorldNormal)), vec3(4.0));
+  apW /= max(apW.x + apW.y + apW.z, 0.0001);
+  vec2 apUvX = vAlpineWorldPos.zy * uAlpineScale;
+  vec2 apUvY = vAlpineWorldPos.xz * uAlpineScale;
+  vec2 apUvZ = vAlpineWorldPos.xy * uAlpineScale;
+  vec3 apCol = texture2D(uAlpineSnowTex, apUvX).rgb * apW.x
+             + texture2D(uAlpineSnowTex, apUvY).rgb * apW.y
+             + texture2D(uAlpineSnowTex, apUvZ).rgb * apW.z;
+  float apTurb = texture2D(uAlpineTurbTex, apUvY * 0.55).r * apW.y
+               + texture2D(uAlpineTurbTex, apUvX * 0.55).r * apW.x
+               + texture2D(uAlpineTurbTex, apUvZ * 0.55).r * apW.z;
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * (0.86 + 0.24 * apCol) * (0.92 + 0.14 * apTurb), 0.72);
+}`
+        );
+      }
     };
-    const peakGeo = createSculptedMountainGeo({
-      baseRadius: peakSpec.baseRadius,
-      topRadius: 0,
-      height: peakSpec.height,
-      radialSegs: 28,
-      heightSegs: 12,
-      seed: peakSpec.seed,
-      snowLine: 0.28,
-      ridgeAmp: peakSpec.ridgeAmp,
-      slopePower: peakSpec.slopePower,
-      edgeSink: peakSpec.edgeSink,
-      worldTransform: peakSpec,
-    });
-    const peak = new THREE.Mesh(peakGeo, mountainMat);
-    peak.position.set(x, y, z);
-    peak.receiveShadow = true;
-    root.add(peak);
-
-    registerHill(peakSpec);
   }
+  applySubsurfaceScattering(alpineRangeMat, {
+    sssColor: 0xbfdcf7,
+    distortion: 0.2,
+    power: 2.8,
+    scale: 0.22,
+  });
 
-  // 3. Pohon pinus bukit jauh — duduk tepat di atas permukaan analitis seluruh bukit/gunung
+  const alpineRingGeo = createAlpineRangeRingGeo({ angularSegs: 144, radialSegs: 16 });
+  const alpineRingMesh = new THREE.Mesh(alpineRingGeo, alpineRangeMat);
+  alpineRingMesh.name = 'alpine-mountain-ring';
+  alpineRingMesh.receiveShadow = true;
+  root.add(alpineRingMesh);
+
+  // 3. Pohon pinus kaki bukit (r = 20.5..28.5, duduk di permukaan bukit/kaki pegunungan)
   const trunkGeo = new THREE.CylinderGeometry(0.14, 0.22, 1.1, 6);
   const tier1Geo = new THREE.ConeGeometry(1.05, 1.65, 7);
   const tier2Geo = new THREE.ConeGeometry(0.8, 1.35, 7);
@@ -4327,7 +4632,7 @@ function buildSurroundingLandscape(mats, mountainMat, registerHill, getSurfaceHe
       continue;
     }
 
-    const r = 20.5 + seededRand(i, 10) * 11.5;
+    const r = 17.0 + seededRand(i, 10) * 7.5;
     const x = Math.cos(angle) * r;
     const z = Math.sin(angle) * r;
     if (
@@ -4335,6 +4640,10 @@ function buildSurroundingLandscape(mats, mountainMat, registerHill, getSurfaceHe
       Math.hypot(x - NATIVITY_SCENE_SPEC.x, z - NATIVITY_SCENE_SPEC.z) < 12.0 ||
       isNearWiseMenTrail(x, z, 2.8)
     ) {
+      continue;
+    }
+    const ringH = evaluateAlpineRingHeight(x, z);
+    if (Number.isFinite(ringH) && ringH > getGroundHeight(x, z) + 0.4) {
       continue;
     }
     const groundY = getSurfaceHeightAt(x, z);
@@ -4362,7 +4671,7 @@ function buildSurroundingLandscape(mats, mountainMat, registerHill, getSurfaceHe
     cap.position.y = 3.28;
     pine.add(cap);
 
-    pine.position.set(x, groundY - 0.15, z);
+    pine.position.set(x, groundY - 0.45, z);
     pine.rotation.y = seededRand(i, 12) * Math.PI * 2;
     pine.scale.setScalar(scale);
     root.add(pine);
@@ -4372,7 +4681,7 @@ function buildSurroundingLandscape(mats, mountainMat, registerHill, getSurfaceHe
   return root;
 }
 
-export function createChurchDecor(scene) {
+export function createChurchDecor(scene, textures = null) {
   const group = new THREE.Group();
   group.name = 'church-christmas-decor';
 
@@ -4386,26 +4695,43 @@ export function createChurchDecor(scene) {
       const hy = evaluateSculptedHillHeight(wx, wz, hillDescriptors[i]);
       if (hy > y) y = hy;
     }
+    const ringY = evaluateAlpineRingHeight(wx, wz);
+    if (Number.isFinite(ringY) && ringY > y) y = ringY;
     return y;
   };
 
-  const mats = createSharedMats();
+  const mats = createSharedMats(textures);
   const mountainMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.88,
-    metalness: 0.04,
+    roughness: 0.86,
+    metalness: 0.02,
     flatShading: false,
+    map: textures?.snowAlbedo || null,
+    normalMap: textures?.snowNormal || null,
+    normalScale: new THREE.Vector2(1.1, 1.1),
+    roughnessMap: textures?.snowRoughness || null,
+    aoMap: textures?.aoNoise || null,
+    aoMapIntensity: textures?.aoNoise ? 0.32 : 0,
+    displacementMap: textures?.snowDisplacement || null,
+    displacementScale: textures?.snowDisplacement ? 0.06 : 0,
+    displacementBias: textures?.snowDisplacement ? -0.02 : 0,
+  });
+  applySubsurfaceScattering(mountainMat, {
+    sssColor: 0xbfdcf7,
+    distortion: 0.22,
+    power: 2.6,
+    scale: 0.28,
   });
   const flames = [];
   const stars = [];
 
-  const creche = buildNativityCreche(mats, mountainMat, flames, stars, registerHill);
+  const creche = buildNativityCreche(mats, mountainMat, flames, stars, registerHill, textures);
   group.add(creche.root);
 
   const wiseMenMound = buildWiseMenMound(mats, mountainMat, flames, registerHill);
   group.add(wiseMenMound.root);
 
-  const landscape = buildSurroundingLandscape(mats, mountainMat, registerHill, getSurfaceHeightAt);
+  const landscape = buildSurroundingLandscape(mats, mountainMat, registerHill, getSurfaceHeightAt, textures);
   group.add(landscape);
 
   const wiseMenTrail = buildWiseMenTrail(mats, flames, getSurfaceHeightAt);
@@ -4434,5 +4760,5 @@ export function createChurchDecor(scene) {
     wiseMenMound.moundLight.intensity = 50.0 + Math.sin(elapsedTime * 3.6 + 1.1) * 2.8;
   }
 
-  return { group, getSurfaceHeightAt, update };
+  return { group, getSurfaceHeightAt, isNearWiseMenTrail, update };
 }

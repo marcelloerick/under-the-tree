@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { CAMPFIRE_LOG_SEATS, getGroundHeight } from './placementLayout.js';
+import {
+  applyEdgeWear,
+  applySubsurfaceScattering,
+} from './graphics/materialEnhancements.js';
 
 function createSoftGlowTexture() {
   const size = 64;
@@ -112,18 +116,22 @@ function createMeltedEarthPatch(radius) {
   return patch;
 }
 
-function createLogSeat(logSpec) {
+function createLogSeat(logSpec, textures = null) {
   const seatGroup = new THREE.Group();
   const barkMat = new THREE.MeshStandardMaterial({
     color: 0x4d3221,
     roughness: 0.94,
     metalness: 0.02,
+    normalMap: textures?.barkNormal || null,
   });
   const cutWoodMat = new THREE.MeshStandardMaterial({
     color: 0x9c6e46,
     roughness: 0.84,
     metalness: 0.02,
+    normalMap: textures?.woodNormal || null,
   });
+  applyEdgeWear(barkMat, { edgeColor: 0xbda488, wearStrength: 0.28, wearSharpness: 2.6 });
+  applyEdgeWear(cutWoodMat, { edgeColor: 0xd9bf9c, wearStrength: 0.22, wearSharpness: 2.8 });
 
   // 2 tunggul kaki kayu pendek bertumpu di tanah
   const stumpGeo = new THREE.CylinderGeometry(0.11, 0.13, logSpec.seatY - 0.06, 9);
@@ -188,7 +196,7 @@ function createLogSeat(logSpec) {
   return { group: seatGroup, colliderMesh };
 }
 
-export function createStoneCampfire(spec) {
+export function createStoneCampfire(spec, textures = null) {
   const rootGroup = new THREE.Group();
   const group = new THREE.Group();
   const baseY = spec.surfaceY ?? 0.01;
@@ -201,24 +209,26 @@ export function createStoneCampfire(spec) {
   // 2 tempat duduk dari batang kayu di sekeliling api unggun
   const seatColliders = [];
   for (const logSpec of CAMPFIRE_LOG_SEATS) {
-    const seat = createLogSeat(logSpec);
+    const seat = createLogSeat(logSpec, textures);
     rootGroup.add(seat.group);
     seatColliders.push(seat.colliderMesh);
   }
 
   rootGroup.add(group);
 
-  // 1. Lingkaran 10 batu alam (fieldstones)
+  // 1. Lingkaran 10 batu alam (fieldstones) dengan normal map & edge wear
   const stonePalette = [0x4c535e, 0x5d646f, 0x3f454e, 0x6a6c70, 0x534f4c];
-  const stoneMats = stonePalette.map(
-    (color) =>
-      new THREE.MeshStandardMaterial({
-        color,
-        roughness: 0.92,
-        metalness: 0.04,
-        flatShading: true,
-      })
-  );
+  const stoneMats = stonePalette.map((color) => {
+    const mat = new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.92,
+      metalness: 0.04,
+      flatShading: true,
+      normalMap: textures?.stoneNormal || null,
+    });
+    applyEdgeWear(mat, { edgeColor: 0xcbd6e2, wearStrength: 0.34, wearSharpness: 2.5 });
+    return mat;
+  });
   const stoneCount = 10;
   const ringR = 0.56;
   const stoneGeo = new THREE.DodecahedronGeometry(0.155, 0);
@@ -396,7 +406,7 @@ export function createStoneCampfire(spec) {
   return { group: rootGroup, seatColliders, update };
 }
 
-export function createGramophone(spec) {
+export function createGramophone(spec, textures = null) {
   const group = new THREE.Group();
   const visual = new THREE.Group();
   group.add(visual);
@@ -405,12 +415,16 @@ export function createGramophone(spec) {
     color: 0x6f4a2e,
     roughness: 0.86,
     metalness: 0.04,
+    normalMap: textures?.woodNormal || null,
   });
   const mahoganyMat = new THREE.MeshStandardMaterial({
     color: 0x4c2118,
     roughness: 0.45,
     metalness: 0.12,
+    normalMap: textures?.woodNormal || null,
   });
+  applyEdgeWear(oakMat, { edgeColor: 0xc8ad8a, wearStrength: 0.28, wearSharpness: 2.7 });
+  applyEdgeWear(mahoganyMat, { edgeColor: 0x9b6e56, wearStrength: 0.22, wearSharpness: 3.0 });
   const brassMat = new THREE.MeshStandardMaterial({
     color: 0xe8bc4f,
     emissive: 0x9c6e14,
@@ -432,6 +446,13 @@ export function createGramophone(spec) {
     color: 0xeaf2fb,
     roughness: 0.92,
     metalness: 0.0,
+    normalMap: textures?.snowNormal || null,
+  });
+  applySubsurfaceScattering(snowMat, {
+    sssColor: 0xbfdcf7,
+    distortion: 0.22,
+    power: 2.5,
+    scale: 0.34,
   });
 
   // 1. Meja / kotak kayu oak sederhana sebagai alas
@@ -1031,7 +1052,7 @@ function createSmoothSnowbankMesh(snowMat) {
   return mesh;
 }
 
-export function createSantaSleighScene() {
+export function createSantaSleighScene(textures = null) {
   const group = new THREE.Group();
 
   const redMat = new THREE.MeshStandardMaterial({
@@ -1039,6 +1060,7 @@ export function createSantaSleighScene() {
     roughness: 0.34,
     metalness: 0.15,
   });
+  applyEdgeWear(redMat, { edgeColor: 0xe6a1a8, wearStrength: 0.24, wearSharpness: 3.0 });
   const goldMat = new THREE.MeshStandardMaterial({
     color: 0xf4c430,
     roughness: 0.26,
@@ -1054,6 +1076,13 @@ export function createSantaSleighScene() {
     roughness: 0.88,
     metalness: 0.04,
     flatShading: false,
+    normalMap: textures?.snowNormal || null,
+  });
+  applySubsurfaceScattering(snowMat, {
+    sssColor: 0xbfdcf7,
+    distortion: 0.22,
+    power: 2.5,
+    scale: 0.34,
   });
   const sackMat = new THREE.MeshStandardMaterial({
     color: 0x8f6239,
@@ -1279,7 +1308,7 @@ function createCorkTexture() {
   return tex;
 }
 
-export function createBulletinBoard(spec) {
+export function createBulletinBoard(spec, textures = null) {
   const group = new THREE.Group();
   group.name = 'bulletin-board';
 
@@ -1287,22 +1316,35 @@ export function createBulletinBoard(spec) {
     color: 0x4b2f1f,
     roughness: 0.86,
     metalness: 0.04,
+    normalMap: textures?.woodNormal || null,
   });
   const woodWarmMat = new THREE.MeshStandardMaterial({
     color: 0x7a4e30,
     roughness: 0.82,
     metalness: 0.04,
+    normalMap: textures?.woodNormal || null,
   });
   const stoneMat = new THREE.MeshStandardMaterial({
     color: 0x565d68,
     roughness: 0.92,
     metalness: 0.04,
     flatShading: true,
+    normalMap: textures?.stoneNormal || null,
   });
   const snowMat = new THREE.MeshStandardMaterial({
     color: 0xe8f1fa,
     roughness: 0.88,
     metalness: 0.04,
+    normalMap: textures?.snowNormal || null,
+  });
+  applyEdgeWear(woodDarkMat, { edgeColor: 0xab8e72, wearStrength: 0.26, wearSharpness: 2.8 });
+  applyEdgeWear(woodWarmMat, { edgeColor: 0xc8a986, wearStrength: 0.26, wearSharpness: 2.8 });
+  applyEdgeWear(stoneMat, { edgeColor: 0xcad6e3, wearStrength: 0.34, wearSharpness: 2.5 });
+  applySubsurfaceScattering(snowMat, {
+    sssColor: 0xbfdcf7,
+    distortion: 0.22,
+    power: 2.5,
+    scale: 0.36,
   });
   const pineMat = new THREE.MeshStandardMaterial({
     color: 0x1b5e36,

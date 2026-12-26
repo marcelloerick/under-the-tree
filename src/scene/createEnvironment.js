@@ -26,6 +26,23 @@ import {
   createChristmasWreath,
   createChurchDecor,
 } from './createChurchDecor.js';
+import { createProceduralTextures } from './graphics/proceduralTextures.js';
+import {
+  applyEdgeWear,
+  applySubsurfaceScattering,
+} from './graphics/materialEnhancements.js';
+import { createDisplacedSnowTerrain } from './graphics/terrainSplatting.js';
+import { createFrozenReflectingPond } from './graphics/frozenPond.js';
+import { samplePoissonRing } from './graphics/poissonDisk.js';
+import { createFractalForest } from './graphics/fractalTree.js';
+import {
+  configureSoftShadows,
+  ensureUv2ForAO,
+  setupGlobalIllumination,
+} from './graphics/lightingAndGI.js';
+import { createVolumetricLights } from './graphics/volumetricLights.js';
+import { createAdvancedParticleSystems } from './graphics/particleSystems.js';
+import { createAuroraBorealis } from './graphics/auroraBorealis.js';
 
 function createSnowTerrainGeometry() {
   const radii = [
@@ -147,21 +164,26 @@ function createStarTexture() {
   return new THREE.CanvasTexture(canvas);
 }
 
-function createFloorGiftBox(width, height, depth, boxColor, ribbonColor) {
+function createFloorGiftBox(width, height, depth, boxColor, ribbonColor, textures = null) {
   const group = new THREE.Group();
 
   const boxMat = new THREE.MeshStandardMaterial({
     color: boxColor,
     roughness: 0.42,
     metalness: 0.08,
+    aoMap: textures?.aoNoise || null,
+    aoMapIntensity: textures?.aoNoise ? 0.2 : 0,
   });
+  applyEdgeWear(boxMat, { edgeColor: 0xf4e8da, wearStrength: 0.16, wearSharpness: 3.2 });
   const ribbonMat = new THREE.MeshStandardMaterial({
     color: ribbonColor,
     roughness: 0.25,
     metalness: 0.55,
   });
 
-  const box = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), boxMat);
+  const boxGeo = new THREE.BoxGeometry(width, height, depth);
+  ensureUv2ForAO(boxGeo);
+  const box = new THREE.Mesh(boxGeo, boxMat);
   box.position.y = height / 2;
   box.castShadow = true;
   box.receiveShadow = true;
@@ -198,12 +220,14 @@ function createFloorGiftBox(width, height, depth, boxColor, ribbonColor) {
   return group;
 }
 
-function createWildPineTree(spec) {
+function createWildPineTree(spec, textures = null) {
   const group = new THREE.Group();
 
   const trunkHeight = spec.height * 0.26;
   const trunkMat = new THREE.MeshStandardMaterial({
-    color: 0x452d1f,
+    color: textures?.barkAlbedo ? 0xffffff : 0x452d1f,
+    map: textures?.barkAlbedo || null,
+    normalMap: textures?.barkNormal || null,
     roughness: 0.94,
     metalness: 0.0,
   });
@@ -221,8 +245,15 @@ function createWildPineTree(spec) {
     color: 0xe6f0fa,
     roughness: 0.92,
     metalness: 0.0,
+    normalMap: textures?.snowNormal || null,
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.82,
+  });
+  applySubsurfaceScattering(snowRimMat, {
+    sssColor: 0xbfdcf7,
+    distortion: 0.22,
+    power: 2.5,
+    scale: 0.3,
   });
 
   const tierCount = spec.tiers || 4;
@@ -249,11 +280,20 @@ function createWildPineTree(spec) {
     }
     coneGeo.computeVertexNormals();
 
+    ensureUv2ForAO(coneGeo);
     const coneMat = new THREE.MeshStandardMaterial({
       color: foliageColors[i % foliageColors.length],
       roughness: 0.88,
       metalness: 0.0,
       flatShading: true,
+      aoMap: textures?.aoNoise || null,
+      aoMapIntensity: textures?.aoNoise ? 0.22 : 0,
+    });
+    applySubsurfaceScattering(coneMat, {
+      sssColor: 0x327549,
+      distortion: 0.22,
+      power: 2.4,
+      scale: 0.25,
     });
 
     const centerY = trunkHeight * 0.82 + i * (spec.height * 0.18) + coneHeight * 0.34;
@@ -325,7 +365,7 @@ function createCobbleGeometry(seedOffset = 0, sides = 7) {
   return geo;
 }
 
-function createStoneWalkway() {
+function createStoneWalkway(textures = null) {
   const group = new THREE.Group();
   const { innerRadius, outerRadius, surfaceY } = WALKWAY_BOUNDS;
   const rng = createMulberry32(20261222);
@@ -336,6 +376,7 @@ function createStoneWalkway() {
     color: 0x3f4956,
     roughness: 0.96,
     metalness: 0.02,
+    normalMap: textures?.stoneNormal || null,
   });
 
   // Lapisan dasar mortar/kerikil berbentuk huruf C (putus bersih di area api unggun!)
@@ -361,24 +402,25 @@ function createStoneWalkway() {
   bed.receiveShadow = true;
   group.add(bed);
 
-  // Palet batu alam musim dingin (slate, granit abu hangat, batu sungai)
+  // Palet batu alam musim dingin (slate, granit abu hangat, batu sungai) — dibatch ke 1 InstancedMesh
   const stonePalette = [0x8a939e, 0x77818d, 0x9aa2ac, 0x6b7480, 0x83888f, 0x948f87];
-  const stoneMaterials = stonePalette.map(
-    (color, idx) =>
-      new THREE.MeshStandardMaterial({
-        color,
-        roughness: 0.85 + (idx % 3) * 0.035,
-        metalness: 0.04,
-        flatShading: true,
-      })
-  );
+  const cobbleInstMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.88,
+    metalness: 0.04,
+    flatShading: true,
+    normalMap: textures?.stoneNormal || null,
+  });
+  applyEdgeWear(cobbleInstMat, { edgeColor: 0xd4e2f0, wearStrength: 0.34, wearSharpness: 2.5 });
+  const cobbleGeoBase = createCobbleGeometry(1, 7);
 
-  const cobbleGeos = [
-    createCobbleGeometry(1, 7),
-    createCobbleGeometry(2, 8),
-    createCobbleGeometry(3, 6),
-    createCobbleGeometry(4, 7),
-  ];
+  const cobbleInstances = [];
+  const curbInstances = [];
+  const tmpStoneMat = new THREE.Matrix4();
+  const tmpStonePos = new THREE.Vector3();
+  const tmpStoneQuat = new THREE.Quaternion();
+  const tmpStoneScale = new THREE.Vector3();
+  const tmpStoneEuler = new THREE.Euler();
 
   // 3 jalur cincin batu bulat/flagstone berselang-seling (staggered)
   const courses = [
@@ -416,40 +458,36 @@ function createStoneWalkway() {
       const x = Math.cos(angle) * r;
       const z = Math.sin(angle) * r;
 
-      const stoneGeo = cobbleGeos[(i + courseIdx * 3) % cobbleGeos.length];
-      const stoneMat = stoneMaterials[Math.floor(rng() * stoneMaterials.length)];
-      const stone = new THREE.Mesh(stoneGeo, stoneMat);
-
+      const colorHex = stonePalette[Math.floor(rng() * stonePalette.length)];
       const scaleX = course.tangScale * (0.9 + rng() * 0.22) * crumbleShrink;
       const scaleZ = course.radialScale * (0.9 + rng() * 0.2) * crumbleShrink;
       const stoneTopY = surfaceY + sinkOffset + (rng() - 0.5) * 0.01;
       const heightScale = 1.0 + rng() * 0.14;
       const halfH = (0.055 * heightScale) / 2;
 
-      stone.scale.set(scaleX, heightScale, scaleZ);
-      stone.position.set(x, stoneTopY - halfH, z);
-      stone.rotation.set(
+      tmpStoneScale.set(scaleX, heightScale, scaleZ);
+      tmpStonePos.set(x, stoneTopY - halfH, z);
+      tmpStoneEuler.set(
         scatterTilt,
         Math.atan2(x, z) + (rng() - 0.5) * 0.28,
         scatterTilt * 0.6
       );
-      stone.castShadow = true;
-      stone.receiveShadow = true;
-      group.add(stone);
+      tmpStoneQuat.setFromEuler(tmpStoneEuler);
+      tmpStoneMat.compose(tmpStonePos, tmpStoneQuat, tmpStoneScale);
+      cobbleInstances.push({ matrix: tmpStoneMat.clone(), color: colorHex });
     }
   });
 
-  // Batu tepi (curb stones) slate gelap tebal di sepanjang sisi dalam & luar jalan
+  // Batu tepi (curb stones) slate gelap tebal di sepanjang sisi dalam & luar jalan — dibatch ke 1 InstancedMesh
   const curbPalette = [0x5c6673, 0x687280, 0x525c68];
-  const curbMaterials = curbPalette.map(
-    (color) =>
-      new THREE.MeshStandardMaterial({
-        color,
-        roughness: 0.9,
-        metalness: 0.04,
-        flatShading: true,
-      })
-  );
+  const curbInstMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.9,
+    metalness: 0.04,
+    flatShading: true,
+    normalMap: textures?.stoneNormal || null,
+  });
+  applyEdgeWear(curbInstMat, { edgeColor: 0xcad8e8, wearStrength: 0.38, wearSharpness: 2.3 });
   const curbGeo = new THREE.BoxGeometry(0.32, 0.125, 0.16);
 
   const innerCurbCount = 62;
@@ -459,7 +497,7 @@ function createStoneWalkway() {
     const distFromFire = angleDiff(angle, campAngle);
     if (distFromFire < 0.38) continue;
 
-    const curb = new THREE.Mesh(curbGeo, curbMaterials[i % curbMaterials.length]);
+    const colorHex = curbPalette[i % curbPalette.length];
     const isCrumbleEdge = distFromFire < 0.56;
     const x = Math.cos(angle) * innerCurbR;
     const z = Math.sin(angle) * innerCurbR;
@@ -468,20 +506,20 @@ function createStoneWalkway() {
       0.025 +
       (isCrumbleEdge ? -0.025 : 0) +
       (rng() - 0.5) * 0.01;
-    curb.scale.set(
+    tmpStoneScale.set(
       (0.92 + rng() * 0.16) * (isCrumbleEdge ? 0.78 : 1),
       1,
       0.94 + rng() * 0.14
     );
-    curb.position.set(x, topY - 0.0625, z);
-    curb.rotation.set(
+    tmpStonePos.set(x, topY - 0.0625, z);
+    tmpStoneEuler.set(
       isCrumbleEdge ? (rng() - 0.5) * 0.18 : 0,
       Math.atan2(x, z) + (rng() - 0.5) * (isCrumbleEdge ? 0.35 : 0.06),
       isCrumbleEdge ? (rng() - 0.5) * 0.16 : 0
     );
-    curb.castShadow = true;
-    curb.receiveShadow = true;
-    group.add(curb);
+    tmpStoneQuat.setFromEuler(tmpStoneEuler);
+    tmpStoneMat.compose(tmpStonePos, tmpStoneQuat, tmpStoneScale);
+    curbInstances.push({ matrix: tmpStoneMat.clone(), color: colorHex });
   }
 
   const outerCurbCount = 86;
@@ -499,7 +537,7 @@ function createStoneWalkway() {
     );
     if (insideBay) continue;
 
-    const curb = new THREE.Mesh(curbGeo, curbMaterials[i % curbMaterials.length]);
+    const colorHex = curbPalette[i % curbPalette.length];
     const isCrumbleEdge = distFromFire < 0.56;
     const x = Math.cos(angle) * outerCurbR;
     const z = Math.sin(angle) * outerCurbR;
@@ -508,20 +546,20 @@ function createStoneWalkway() {
       0.025 +
       (isCrumbleEdge ? -0.025 : 0) +
       (rng() - 0.5) * 0.01;
-    curb.scale.set(
+    tmpStoneScale.set(
       (0.92 + rng() * 0.16) * (isCrumbleEdge ? 0.78 : 1),
       1,
       0.94 + rng() * 0.14
     );
-    curb.position.set(x, topY - 0.0625, z);
-    curb.rotation.set(
+    tmpStonePos.set(x, topY - 0.0625, z);
+    tmpStoneEuler.set(
       isCrumbleEdge ? (rng() - 0.5) * 0.18 : 0,
       Math.atan2(x, z) + (rng() - 0.5) * (isCrumbleEdge ? 0.35 : 0.06),
       isCrumbleEdge ? (rng() - 0.5) * 0.16 : 0
     );
-    curb.castShadow = true;
-    curb.receiveShadow = true;
-    group.add(curb);
+    tmpStoneQuat.setFromEuler(tmpStoneEuler);
+    tmpStoneMat.compose(tmpStonePos, tmpStoneQuat, tmpStoneScale);
+    curbInstances.push({ matrix: tmpStoneMat.clone(), color: colorHex });
   }
 
   // Alcove / bench bay berbatu yang menyatu rapi dari jalan setapak melingkar
@@ -530,6 +568,8 @@ function createStoneWalkway() {
   const bayOuterR = 6.15;
   const bayDepth = bayOuterR - bayInnerR;
   const bayMidR = (bayInnerR + bayOuterR) / 2;
+  const bayMatrix = new THREE.Matrix4();
+  const yAxisVec = new THREE.Vector3(0, 1, 0);
 
   for (const spec of baySpecs) {
     const bayGroup = new THREE.Group();
@@ -537,6 +577,12 @@ function createStoneWalkway() {
     const bz = Math.sin(spec.angle) * bayMidR;
     bayGroup.position.set(bx, 0, bz);
     bayGroup.rotation.y = spec.rotationY;
+
+    bayMatrix.compose(
+      tmpStonePos.set(bx, 0, bz),
+      tmpStoneQuat.setFromAxisAngle(yAxisVec, spec.rotationY),
+      tmpStoneScale.set(1, 1, 1)
+    );
 
     // Lapisan dasar mortar/kerikil gelap alcove bench
     const bayBed = new THREE.Mesh(
@@ -560,48 +606,45 @@ function createStoneWalkway() {
             ? 0
             : -xSpan / 2 + (cIdx / (rowCols - 1)) * xSpan + (rng() - 0.5) * 0.04;
 
-        const stoneGeo = cobbleGeos[(rIdx * 3 + cIdx) % cobbleGeos.length];
-        const stoneMat = stoneMaterials[Math.floor(rng() * stoneMaterials.length)];
-        const stone = new THREE.Mesh(stoneGeo, stoneMat);
-
+        const colorHex = stonePalette[Math.floor(rng() * stonePalette.length)];
         const stoneTopY = surfaceY + (rng() - 0.5) * 0.008;
         const heightScale = 1.0 + rng() * 0.12;
         const halfH = (0.055 * heightScale) / 2;
 
-        stone.scale.set(1.06 + rng() * 0.16, heightScale, 0.96 + rng() * 0.16);
-        stone.position.set(xLocal, stoneTopY - halfH, zLocal + (rng() - 0.5) * 0.03);
-        stone.rotation.y = (rng() - 0.5) * 0.35;
-        stone.castShadow = true;
-        stone.receiveShadow = true;
-        bayGroup.add(stone);
+        tmpStoneScale.set(1.06 + rng() * 0.16, heightScale, 0.96 + rng() * 0.16);
+        tmpStonePos.set(xLocal, stoneTopY - halfH, zLocal + (rng() - 0.5) * 0.03);
+        tmpStoneQuat.setFromAxisAngle(yAxisVec, (rng() - 0.5) * 0.35);
+        tmpStoneMat.compose(tmpStonePos, tmpStoneQuat, tmpStoneScale);
+        tmpStoneMat.premultiply(bayMatrix);
+        cobbleInstances.push({ matrix: tmpStoneMat.clone(), color: colorHex });
       }
     }
 
     // Batu tepi kiri, kanan, dan belakang alcove bench
     for (const side of [-1, 1]) {
       for (let k = 0; k < 3; k++) {
-        const curb = new THREE.Mesh(curbGeo, curbMaterials[(k + (side > 0 ? 1 : 0)) % curbMaterials.length]);
+        const colorHex = curbPalette[(k + (side > 0 ? 1 : 0)) % curbPalette.length];
         const zLocal = -bayDepth / 2 + 0.18 + k * ((bayDepth - 0.36) / 2);
         const topY = surfaceY + 0.025 + (rng() - 0.5) * 0.008;
-        curb.scale.set(1.08, 1, 0.95);
-        curb.position.set(side * (bayWidth / 2 + 0.05), topY - 0.0625, zLocal);
-        curb.rotation.y = Math.PI / 2 + (rng() - 0.5) * 0.06;
-        curb.castShadow = true;
-        curb.receiveShadow = true;
-        bayGroup.add(curb);
+        tmpStoneScale.set(1.08, 1, 0.95);
+        tmpStonePos.set(side * (bayWidth / 2 + 0.05), topY - 0.0625, zLocal);
+        tmpStoneQuat.setFromAxisAngle(yAxisVec, Math.PI / 2 + (rng() - 0.5) * 0.06);
+        tmpStoneMat.compose(tmpStonePos, tmpStoneQuat, tmpStoneScale);
+        tmpStoneMat.premultiply(bayMatrix);
+        curbInstances.push({ matrix: tmpStoneMat.clone(), color: colorHex });
       }
     }
 
     for (let k = 0; k < 6; k++) {
-      const curb = new THREE.Mesh(curbGeo, curbMaterials[k % curbMaterials.length]);
+      const colorHex = curbPalette[k % curbPalette.length];
       const xLocal = -bayWidth / 2 + 0.16 + k * ((bayWidth - 0.32) / 5);
       const topY = surfaceY + 0.025 + (rng() - 0.5) * 0.008;
-      curb.scale.set(1.02, 1, 0.95);
-      curb.position.set(xLocal, topY - 0.0625, -(bayDepth / 2 + 0.05));
-      curb.rotation.y = (rng() - 0.5) * 0.06;
-      curb.castShadow = true;
-      curb.receiveShadow = true;
-      bayGroup.add(curb);
+      tmpStoneScale.set(1.02, 1, 0.95);
+      tmpStonePos.set(xLocal, topY - 0.0625, -(bayDepth / 2 + 0.05));
+      tmpStoneQuat.setFromAxisAngle(yAxisVec, (rng() - 0.5) * 0.06);
+      tmpStoneMat.compose(tmpStonePos, tmpStoneQuat, tmpStoneScale);
+      tmpStoneMat.premultiply(bayMatrix);
+      curbInstances.push({ matrix: tmpStoneMat.clone(), color: colorHex });
     }
 
     // Collider datar agar ornamen bisa dipasang di lantai batu area bench (kecuali area api unggun)
@@ -623,6 +666,36 @@ function createStoneWalkway() {
     }
 
     group.add(bayGroup);
+  }
+
+  if (cobbleInstances.length) {
+    const cobbleInst = new THREE.InstancedMesh(cobbleGeoBase, cobbleInstMat, cobbleInstances.length);
+    cobbleInst.name = 'walkwayCobblesInstanced';
+    cobbleInst.castShadow = true;
+    cobbleInst.receiveShadow = true;
+    const tmpCol = new THREE.Color();
+    for (let i = 0; i < cobbleInstances.length; i++) {
+      cobbleInst.setMatrixAt(i, cobbleInstances[i].matrix);
+      cobbleInst.setColorAt(i, tmpCol.setHex(cobbleInstances[i].color));
+    }
+    cobbleInst.instanceMatrix.needsUpdate = true;
+    if (cobbleInst.instanceColor) cobbleInst.instanceColor.needsUpdate = true;
+    group.add(cobbleInst);
+  }
+
+  if (curbInstances.length) {
+    const curbInst = new THREE.InstancedMesh(curbGeo, curbInstMat, curbInstances.length);
+    curbInst.name = 'walkwayCurbsInstanced';
+    curbInst.castShadow = true;
+    curbInst.receiveShadow = true;
+    const tmpCol = new THREE.Color();
+    for (let i = 0; i < curbInstances.length; i++) {
+      curbInst.setMatrixAt(i, curbInstances[i].matrix);
+      curbInst.setColorAt(i, tmpCol.setHex(curbInstances[i].color));
+    }
+    curbInst.instanceMatrix.needsUpdate = true;
+    if (curbInst.instanceColor) curbInst.instanceColor.needsUpdate = true;
+    group.add(curbInst);
   }
 
   // Collider datar jalan batu berbentuk huruf C (melewati celah api unggun)
@@ -744,24 +817,29 @@ function createSkyMerryChristmas(scene) {
   return { group, update };
 }
 
-function createWoodenBench(spec) {
+function createWoodenBench(spec, textures = null) {
   const group = new THREE.Group();
 
   const slatMat = new THREE.MeshStandardMaterial({
     color: 0x7d5034,
     roughness: 0.82,
     metalness: 0.04,
+    normalMap: textures?.woodNormal || null,
   });
   const slatAltMat = new THREE.MeshStandardMaterial({
     color: 0x6b432b,
     roughness: 0.86,
     metalness: 0.04,
+    normalMap: textures?.woodNormal || null,
   });
   const frameMat = new THREE.MeshStandardMaterial({
     color: 0x262d36,
     roughness: 0.55,
     metalness: 0.55,
   });
+  applyEdgeWear(slatMat, { edgeColor: 0xc8ad8c, wearStrength: 0.28, wearSharpness: 2.8 });
+  applyEdgeWear(slatAltMat, { edgeColor: 0xc0a27e, wearStrength: 0.28, wearSharpness: 2.8 });
+  applyEdgeWear(frameMat, { edgeColor: 0x9aa6b5, wearStrength: 0.36, wearSharpness: 3.0 });
   const snowMat = new THREE.MeshStandardMaterial({
     color: 0xeaf2fb,
     roughness: 0.92,
@@ -1178,9 +1256,15 @@ function createPlacementHighlights(scene) {
   return { setVisible, update };
 }
 
-export function createEnvironment(scene) {
+export function createEnvironment(scene, renderer = null) {
   scene.background = new THREE.Color(0x060e1c);
-  scene.fog = new THREE.FogExp2(0x060e1c, 0.019);
+  scene.fog = new THREE.FogExp2(0x060e1c, 0.022);
+
+  // Kumpulan tekstur prosedural pure-JS (snow, bark, stone, wood, hay, turbulence, alpha masks)
+  const textures = createProceduralTextures();
+
+  // Global Illumination (PMREM night sky + warm clearing + multi-bounce fill lights)
+  const giSystem = setupGlobalIllumination(scene, renderer);
 
   // Pencahayaan malam yang hangat & lembut menjangkau jalan setapak, bench & pohon liar
   const hemiLight = new THREE.HemisphereLight(0x6e92c9, 0x22334d, 0.86);
@@ -1202,6 +1286,9 @@ export function createEnvironment(scene) {
   moonLight.shadow.camera.top = shadowSize;
   moonLight.shadow.camera.bottom = -shadowSize;
   moonLight.shadow.bias = -0.0005;
+  if (renderer) {
+    configureSoftShadows(renderer, moonLight);
+  }
   scene.add(moonLight);
 
   const warmFill = new THREE.PointLight(0xffb56b, 16, 26, 1.5);
@@ -1248,48 +1335,83 @@ export function createEnvironment(scene) {
   const stars = new THREE.Points(starGeo, starMat);
   scene.add(stars);
 
-  // Tanah bersalju multi-ring: datar tepat di y = 0 sampai FLAT_CLEARING_RADIUS, lalu berbukit lembut
-  const groundGeo = createSnowTerrainGeometry();
-
-  const groundMat = new THREE.MeshStandardMaterial({
-    color: 0xdbe8f5,
-    roughness: 0.88,
-    metalness: 0.04,
+  // Tanah bersalju multi-ring dengan displacement mapping (area clearing tetap datar) + texture splatting
+  const terrain = createDisplacedSnowTerrain(textures, {
+    getGroundHeight,
+    flatClearingRadius: FLAT_CLEARING_RADIUS,
+    splatOpts: {
+      campfirePos: { x: CAMPFIRE_SPEC.x, z: CAMPFIRE_SPEC.z },
+      walkwayInnerR: WALKWAY_BOUNDS.innerRadius,
+      walkwayOuterR: WALKWAY_BOUNDS.outerRadius,
+      pondPos: { x: 8.0, z: -1.6 },
+      pondRadius: 1.45,
+    },
   });
-  const ground = new THREE.Mesh(groundGeo, groundMat);
-  ground.receiveShadow = true;
-  scene.add(ground);
+  applySubsurfaceScattering(terrain.material, {
+    sssColor: 0xbdd8f5,
+    distortion: 0.22,
+    power: 2.4,
+    scale: 0.34,
+  });
+  scene.add(terrain.mesh);
 
-  // Jalan setapak bebatuan alam melingkar
-  const walkway = createStoneWalkway();
+  // Jalan setapak bebatuan alam melingkar dengan normal map & edge wear
+  const walkway = createStoneWalkway(textures);
   scene.add(walkway.group);
 
   // 3 Bench kayu menghadap pohon utama
   const benchColliders = [];
   for (const spec of BENCH_SPECS) {
-    const bench = createWoodenBench(spec);
+    const bench = createWoodenBench(spec, textures);
     scene.add(bench.group);
     benchColliders.push(bench.colliderMesh);
   }
 
   // Api unggun batu menyala menggantikan salah satu bench
-  const campfire = createStoneCampfire(CAMPFIRE_SPEC);
+  const campfire = createStoneCampfire(CAMPFIRE_SPEC, textures);
   scene.add(campfire.group);
 
   // Gramafon 3D di samping jalan setapak batu (klik untuk mute/unmute musik)
-  const gramophone = createGramophone(GRAMOPHONE_SPEC);
+  const gramophone = createGramophone(GRAMOPHONE_SPEC, textures);
   scene.add(gramophone.group);
 
   // Papan mading pesan Natal di salju lapang dekat api unggun
-  const bulletinBoard = createBulletinBoard(BULLETIN_BOARD_SPEC);
+  const bulletinBoard = createBulletinBoard(BULLETIN_BOARD_SPEC, textures);
   scene.add(bulletinBoard.group);
 
   // Adegan sleigh Santa terperosok ke tumpukan salju + 4 rusa besar yang aman
-  const sleighScene = createSantaSleighScene();
+  const sleighScene = createSantaSleighScene(textures);
   scene.add(sleighScene.group);
 
   // Hiasan Natal Gereja: Gua Natal/Crèche, Altar & kain tematik, salib, lilin, candelabra, bunga, wreath, dan banner "Selamat Natal"
-  const churchDecor = createChurchDecor(scene);
+  const churchDecor = createChurchDecor(scene, textures);
+
+  // Kolam mata air musim dingin setengah beku dengan planar reflection (Reflector) & flow map distortion
+  const frozenPond = createFrozenReflectingPond(textures, {
+    x: 8.0,
+    z: -1.6,
+    radius: 1.45,
+    getSurfaceHeightAt: churchDecor.getSurfaceHeightAt,
+  });
+  scene.add(frozenPond.group);
+
+  // Sinar volumetrik atmosferik (Bintang Betlehem -> Kandang, sinar bulan, halo puncak pohon)
+  const volumetricLights = createVolumetricLights(scene, textures, {
+    nativityPos: { x: 19.2, y: 0.4, z: -8.2 },
+    moonPos: { x: -17.5, y: 13.5, z: -24 },
+    treeTopPos: { x: 0, y: 6.25, z: 0 },
+  });
+
+  // Aurora Borealis beranimasi di langit utara (di belakang teks "Merry Christmas" & bulan)
+  const aurora = createAuroraBorealis(scene, textures);
+
+  // Sistem partikel multi-emitter (bara api unggun, asap lembut turbulen, debu emas/kunang-kunang)
+  const particleSystems = createAdvancedParticleSystems(scene, {
+    campfirePos: { x: CAMPFIRE_SPEC.x, y: 0.28, z: CAMPFIRE_SPEC.z },
+    treeTopPos: { x: 0, y: 6.2, z: 0 },
+    nativityPos: { x: 19.2, y: 1.5, z: -8.2 },
+    textures,
+  });
 
   // Collider area salju bawah pohon (di dalam lingkar batu, di luar batang & kado)
   const treeBaseGeo = new THREE.RingGeometry(
@@ -1331,13 +1453,226 @@ export function createEnvironment(scene) {
 
   // Pohon-pohon pinus liar bersalju tanpa lampu di sekeliling taman (selalu berdiri di atas lereng bukit salju)
   for (const treeSpec of WILD_TREES) {
-    const pine = createWildPineTree(treeSpec);
+    const pine = createWildPineTree(treeSpec, textures);
     pine.position.y = Math.max(
       treeSpec.y,
       churchDecor.getSurfaceHeightAt(treeSpec.x, treeSpec.z) - 0.15
     );
     scene.add(pine);
   }
+
+  // 4 tiang lentera hangat kecil (didefinisikan lebih awal agar bebas bentrok dengan scatter batu)
+  const gardenLampCoords = [
+    [5.2, -5.2],
+    [10.4, -3.8],
+    [-3.1, 7.4],
+    [3.1, 7.4],
+  ];
+
+  // Isi area salju kosong memakai Poisson Disk Sampling 360° + InstancedMesh ringan
+  const pondPos = { x: 8.0, z: -1.6 };
+  const scatterGroup = new THREE.Group();
+  scatterGroup.name = 'poissonGroundScatter';
+  const scatterSamples = samplePoissonRing({
+    minR: 6.4,
+    maxR: 15.2,
+    minDist: 2.85,
+    seed: 202699,
+    filter: (x, z) => {
+      if (Math.hypot(x - CAMPFIRE_SPEC.x, z - CAMPFIRE_SPEC.z) < 2.2) return false;
+      if (Math.hypot(x - GRAMOPHONE_SPEC.x, z - GRAMOPHONE_SPEC.z) < 1.8) return false;
+      if (Math.hypot(x - BULLETIN_BOARD_SPEC.x, z - BULLETIN_BOARD_SPEC.z) < 2.9) return false;
+      if (Math.hypot(x - pondPos.x, z - pondPos.z) < 2.85) return false;
+      if (Math.hypot(x - 19.2, z - -8.2) < 8.6) return false;
+      if (x >= -9.8 && x <= -5.0 && z >= -3.8 && z <= 3.3) return false;
+      if (BENCH_SPECS.some((b) => Math.hypot(x - b.x, z - b.z) < 1.8)) return false;
+      if (gardenLampCoords.some(([lx, lz]) => Math.hypot(x - lx, z - lz) < 1.5)) return false;
+      if (churchDecor.isNearWiseMenTrail(x, z, 2.5)) return false; // bebas dari jalan setapak Tiga Raja
+      return WILD_TREES.every((t) => Math.hypot(x - t.x, z - t.z) >= 1.35);
+    },
+  });
+
+  const rockMatrices = [];
+  const shrubMatrices = [];
+  const shrubCapMatrices = [];
+  const driftMatrices = [];
+  const tmpMat = new THREE.Matrix4();
+  const tmpPos = new THREE.Vector3();
+  const tmpQuat = new THREE.Quaternion();
+  const tmpScale = new THREE.Vector3();
+  const tmpEuler = new THREE.Euler();
+
+  scatterSamples.forEach((pt, idx) => {
+    const sy = Math.max(getGroundHeight(pt.x, pt.z), churchDecor.getSurfaceHeightAt(pt.x, pt.z));
+    const kind = idx % 3;
+    const rotY = (idx * 2.17) % (Math.PI * 2);
+    if (kind === 0) {
+      tmpPos.set(pt.x, sy + 0.08, pt.z);
+      tmpEuler.set((idx % 5) * 0.08, rotY, (idx % 3) * 0.06);
+      tmpQuat.setFromEuler(tmpEuler);
+      const s = 0.24 + (idx % 4) * 0.06;
+      tmpScale.set(s * 1.25, s * 0.72, s);
+      tmpMat.compose(tmpPos, tmpQuat, tmpScale);
+      rockMatrices.push(tmpMat.clone());
+    } else if (kind === 1) {
+      // Semak musim dingin membulat bertopi salju (bukan kerucut segitiga polos)
+      const s = 0.78 + (idx % 4) * 0.14;
+      tmpQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+      tmpPos.set(pt.x, sy + 0.12 * s, pt.z);
+      tmpScale.set(s * 1.15, s * 0.65, s * 1.05);
+      tmpMat.compose(tmpPos, tmpQuat, tmpScale);
+      shrubMatrices.push(tmpMat.clone());
+
+      tmpPos.set(pt.x, sy + 0.22 * s, pt.z);
+      tmpScale.set(s * 1.05, s * 0.52, s * 0.96);
+      tmpMat.compose(tmpPos, tmpQuat, tmpScale);
+      shrubCapMatrices.push(tmpMat.clone());
+    } else {
+      tmpPos.set(pt.x, sy - 0.03, pt.z);
+      tmpQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+      const s = 0.55 + (idx % 3) * 0.18;
+      tmpScale.set(s * 1.85, s * 0.16, s * 1.55);
+      tmpMat.compose(tmpPos, tmpQuat, tmpScale);
+      driftMatrices.push(tmpMat.clone());
+    }
+  });
+
+  if (rockMatrices.length) {
+    const rMat = new THREE.MeshStandardMaterial({
+      color: 0x636d7a,
+      roughness: 0.9,
+      metalness: 0.03,
+      flatShading: true,
+    });
+    applyEdgeWear(rMat, { edgeColor: 0xd8e6f4, wearStrength: 0.36, wearSharpness: 2.3 });
+    const rInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), rMat, rockMatrices.length);
+    rInst.receiveShadow = true;
+    rockMatrices.forEach((m, i) => rInst.setMatrixAt(i, m));
+    rInst.instanceMatrix.needsUpdate = true;
+    scatterGroup.add(rInst);
+  }
+  if (shrubMatrices.length) {
+    const sMat = new THREE.MeshStandardMaterial({
+      color: 0x1e4f34,
+      roughness: 0.88,
+      metalness: 0.02,
+      flatShading: true,
+    });
+    applySubsurfaceScattering(sMat, { sssColor: 0x3f965d, distortion: 0.24, power: 2.3, scale: 0.28 });
+    const sInst = new THREE.InstancedMesh(
+      new THREE.DodecahedronGeometry(0.32, 1),
+      sMat,
+      shrubMatrices.length
+    );
+    sInst.receiveShadow = true;
+    shrubMatrices.forEach((m, i) => sInst.setMatrixAt(i, m));
+    sInst.instanceMatrix.needsUpdate = true;
+    scatterGroup.add(sInst);
+
+    const scMat = new THREE.MeshStandardMaterial({
+      color: 0xe8f1fa,
+      roughness: 0.9,
+      metalness: 0.02,
+    });
+    applySubsurfaceScattering(scMat, { sssColor: 0xbfdcf7, distortion: 0.22, power: 2.5, scale: 0.28 });
+    const scInst = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.24, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      scMat,
+      shrubCapMatrices.length
+    );
+    scInst.receiveShadow = true;
+    shrubCapMatrices.forEach((m, i) => scInst.setMatrixAt(i, m));
+    scInst.instanceMatrix.needsUpdate = true;
+    scatterGroup.add(scInst);
+  }
+  if (driftMatrices.length) {
+    const dMat = new THREE.MeshStandardMaterial({
+      color: 0xe2ecf7,
+      roughness: 0.9,
+      metalness: 0.02,
+      normalMap: textures.snowNormal || null,
+    });
+    applySubsurfaceScattering(dMat, { sssColor: 0xbfdcf7, distortion: 0.22, power: 2.5, scale: 0.3 });
+    const dInst = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(1, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      dMat,
+      driftMatrices.length
+    );
+    dInst.receiveShadow = true;
+    driftMatrices.forEach((m, i) => dInst.setMatrixAt(i, m));
+    dInst.instanceMatrix.needsUpdate = true;
+    scatterGroup.add(dInst);
+  }
+  scene.add(scatterGroup);
+
+  // 4 tiang lentera hangat kecil di sudut taman yang sebelumnya agak gelap/kosong
+  const lampPostGeo = new THREE.CylinderGeometry(0.045, 0.06, 1.35, 7);
+  const lampPostMat = new THREE.MeshStandardMaterial({
+    color: 0x3a2a1f,
+    roughness: 0.88,
+    normalMap: textures.woodNormal || null,
+  });
+  const lampGlobeMat = new THREE.MeshStandardMaterial({
+    color: 0xffe8a6,
+    emissive: 0xffb84d,
+    emissiveIntensity: 1.55,
+    roughness: 0.2,
+  });
+  for (const [lx, lz] of gardenLampCoords) {
+    const ly = Math.max(getGroundHeight(lx, lz), churchDecor.getSurfaceHeightAt(lx, lz));
+    const lamp = new THREE.Group();
+    const pole = new THREE.Mesh(lampPostGeo, lampPostMat);
+    pole.position.y = 0.675;
+    lamp.add(pole);
+    const globe = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), lampGlobeMat);
+    globe.position.y = 1.42;
+    lamp.add(globe);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.11, 6), lampPostMat);
+    cap.position.y = 1.54;
+    lamp.add(cap);
+    lamp.position.set(lx, ly, lz);
+    scene.add(lamp);
+  }
+
+  // Hutan pinus fraktal rekursif (daun alpha-masked) tersebar rapat 360° memeluk kaki gunung
+  const fractalSamples = samplePoissonRing({
+    minR: 11.5,
+    maxR: 23.5,
+    minDist: 3.9,
+    seed: 202612,
+    filter: (x, z) => {
+      if (Math.hypot(x - 19.2, z - -8.2) < 9.0) return false; // bebas dari Kandang Natal
+      if (Math.hypot(x - 16.5, z - 22.5) < 10.0) return false; // bebas dari bukit 3 Raja
+      if (Math.hypot(x - pondPos.x, z - pondPos.z) < 3.6) return false; // bebas dari kolam refleksi
+      if (Math.hypot(x - 0, z - 7.65) < 3.6) return false; // bebas dari mading
+      if (Math.hypot(x - CAMPFIRE_SPEC.x, z - CAMPFIRE_SPEC.z) < 6.5) return false; // bebas dari api unggun
+      if (x >= -13.5 && x <= -4.5 && z >= -5.0 && z <= 6.5) return false; // bebas dari sleigh & rusa
+      if (z > 6.0 && Math.abs(x) < 10.5) return false; // jaga koridor kamera depan & api unggun
+      if (churchDecor.isNearWiseMenTrail(x, z, 3.8)) return false; // bebas dari jalan setapak Tiga Raja
+      if (z < -8 && Math.abs(x) < 3.8) return false; // jaga koridor pandangan tulisan langit
+      const hC = Math.max(getGroundHeight(x, z), churchDecor.getSurfaceHeightAt(x, z));
+      const hMax = Math.max(
+        churchDecor.getSurfaceHeightAt(x + 1.4, z),
+        churchDecor.getSurfaceHeightAt(x - 1.4, z),
+        churchDecor.getSurfaceHeightAt(x, z + 1.4),
+        churchDecor.getSurfaceHeightAt(x, z - 1.4)
+      );
+      if (hMax - hC > 0.65) return false; // hindari lereng curam agar daun bawah tidak tertimbun salju
+      return WILD_TREES.every((t) => Math.hypot(x - t.x, z - t.z) >= 2.8);
+    },
+  });
+  const fractalSpecs = fractalSamples.map((pt, idx) => ({
+    x: pt.x,
+    y: Math.max(getGroundHeight(pt.x, pt.z), churchDecor.getSurfaceHeightAt(pt.x, pt.z)) - 0.04,
+    z: pt.z,
+    height: 4.2 + (idx % 4) * 0.65,
+    baseRadius: 1.25 + (idx % 3) * 0.2,
+    depth: 3,
+    seed: 100 + idx * 17,
+    rotY: (idx * 1.7) % (Math.PI * 2),
+  }));
+  const fractalForest = createFractalForest(fractalSpecs, textures);
+  scene.add(fractalForest);
 
   // Kado-kado dekoratif di bawah pohon utama (memakai FLOOR_GIFT_SPECS bersama)
   for (const spec of FLOOR_GIFT_SPECS) {
@@ -1346,7 +1681,8 @@ export function createEnvironment(scene) {
       spec.size[1],
       spec.size[2],
       spec.box,
-      spec.ribbon
+      spec.ribbon,
+      textures
     );
     gift.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
     gift.rotation.y = spec.rot;
@@ -1354,7 +1690,7 @@ export function createEnvironment(scene) {
   }
 
   // Salju jatuh lembut
-  const snowCount = 1050;
+  const snowCount = 700;
   const snowPositions = new Float32Array(snowCount * 3);
   const snowSpeeds = new Float32Array(snowCount);
   const snowDrifts = new Float32Array(snowCount);
@@ -1370,8 +1706,8 @@ export function createEnvironment(scene) {
   const snowGeo = new THREE.BufferGeometry();
   snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPositions, 3));
   const snowMat = new THREE.PointsMaterial({
-    size: 0.16,
-    map: createSnowflakeTexture(),
+    size: 0.2,
+    map: textures.snowflakeAlpha || createSnowflakeTexture(),
     transparent: true,
     opacity: 0.85,
     depthWrite: false,
@@ -1407,7 +1743,18 @@ export function createEnvironment(scene) {
     bulletinBoard.update(elapsedTime);
     sleighScene.update(elapsedTime);
     churchDecor.update(dt, elapsedTime);
+    frozenPond.update(elapsedTime);
+    volumetricLights.update(elapsedTime);
+    aurora.update(elapsedTime);
+    particleSystems.update(dt, elapsedTime);
     placementHighlights.update(elapsedTime);
+  }
+
+  function dispose() {
+    giSystem.dispose?.();
+    volumetricLights.dispose?.();
+    aurora.dispose?.();
+    particleSystems.dispose?.();
   }
 
   const placementColliders = [
@@ -1423,6 +1770,8 @@ export function createEnvironment(scene) {
 
   return {
     update,
+    dispose,
+    textures,
     placementColliders,
     setPlacementHighlightsVisible: placementHighlights.setVisible,
     gramophone,

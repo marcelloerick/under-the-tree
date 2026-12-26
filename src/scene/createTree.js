@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { TREE_BOUNDS, TREE_TIERS } from '../config/constants.js';
 import { getTreeRadiusAtY } from './treeMath.js';
+import { applySubsurfaceScattering } from './graphics/materialEnhancements.js';
+import { ensureUv2ForAO } from './graphics/lightingAndGI.js';
 
 function createStarTopperGeometry() {
   const shape = new THREE.Shape();
@@ -29,7 +31,7 @@ function createStarTopperGeometry() {
   return geo;
 }
 
-function createFoliageCone(radius, height, radialSegments, colorHex, seed) {
+function createFoliageCone(radius, height, radialSegments, colorHex, seed, textures = null) {
   const geo = new THREE.ConeGeometry(radius, height, radialSegments, 4);
   const pos = geo.attributes.position;
 
@@ -49,12 +51,21 @@ function createFoliageCone(radius, height, radialSegments, colorHex, seed) {
     }
   }
   geo.computeVertexNormals();
+  ensureUv2ForAO(geo);
 
   const mat = new THREE.MeshStandardMaterial({
     color: colorHex,
     roughness: 0.82,
     metalness: 0.04,
     flatShading: true,
+    aoMap: textures?.aoNoise || null,
+    aoMapIntensity: textures?.aoNoise ? 0.25 : 0,
+  });
+  applySubsurfaceScattering(mat, {
+    sssColor: 0x3b8f55,
+    distortion: 0.24,
+    power: 2.3,
+    scale: 0.35,
   });
 
   const mesh = new THREE.Mesh(geo, mat);
@@ -87,13 +98,16 @@ function createSnowRimRing(radius, yPos) {
   return mesh;
 }
 
-export function createTree(scene) {
+export function createTree(scene, textures = null) {
   const group = new THREE.Group();
   scene.add(group);
 
-  // Batang pohon kayu hangat
+  // Batang pohon kayu hangat dengan tekstur kulit kayu prosedural
   const trunkMat = new THREE.MeshStandardMaterial({
-    color: 0x4e3322,
+    color: textures?.barkAlbedo ? 0xffffff : 0x4e3322,
+    map: textures?.barkAlbedo || null,
+    normalMap: textures?.barkNormal || null,
+    normalScale: new THREE.Vector2(0.85, 0.85),
     roughness: 0.92,
     metalness: 0.0,
   });
@@ -114,11 +128,57 @@ export function createTree(scene) {
     side: THREE.FrontSide,
   });
 
+  const frondGeo = textures?.foliageAlpha ? new THREE.PlaneGeometry(0.62, 0.56) : null;
+  const frondMat = textures?.foliageAlpha
+    ? new THREE.MeshStandardMaterial({
+        color: 0x1d5836,
+        alphaMap: textures.foliageAlpha,
+        alphaTest: 0.45,
+        side: THREE.DoubleSide,
+        roughness: 0.84,
+        metalness: 0.02,
+      })
+    : null;
+  if (frondMat) {
+    applySubsurfaceScattering(frondMat, {
+      sssColor: 0x4ea86a,
+      distortion: 0.28,
+      power: 2.0,
+      scale: 0.42,
+    });
+  }
+
   for (const tier of TREE_TIERS) {
-    const cone = createFoliageCone(tier.radius, tier.height, tier.segs, tier.color, tier.seed);
+    const cone = createFoliageCone(
+      tier.radius,
+      tier.height,
+      tier.segs,
+      tier.color,
+      tier.seed,
+      textures
+    );
     cone.position.y = tier.y;
     group.add(cone);
     foliageMeshes.push(cone);
+
+    // Ranting jarum alpha-masked dekoratif di tepian tiap tingkat daun
+    if (frondGeo && frondMat) {
+      const frondCount = Math.max(6, Math.round(tier.radius * 4.5));
+      for (let f = 0; f < frondCount; f++) {
+        const angle = (f / frondCount) * Math.PI * 2 + tier.seed * 0.4;
+        const r = tier.radius * 0.86;
+        const card = new THREE.Mesh(frondGeo, frondMat);
+        card.position.set(
+          Math.cos(angle) * r,
+          tier.y - tier.height * 0.4,
+          Math.sin(angle) * r
+        );
+        card.rotation.set(0.75, -angle + Math.PI * 0.5, (f % 2 === 0 ? 1 : -1) * 0.14);
+        card.scale.setScalar(0.75 + tier.radius * 0.18);
+        card.castShadow = true;
+        group.add(card);
+      }
+    }
 
     // Shell highlight transparan sangat lembut saat mode geser aktif
     const shell = new THREE.Mesh(cone.geometry, treeHighlightMat);
@@ -237,6 +297,14 @@ export function createTree(scene) {
   const bulbCount = 138;
   const upAxis = new THREE.Vector3(0, 1, 0);
   const bulbDir = new THREE.Vector3();
+  const tmpQuat = new THREE.Quaternion();
+  const tmpScale = new THREE.Vector3(1, 1, 1);
+  const tmpPos = new THREE.Vector3();
+  const tmpMat = new THREE.Matrix4();
+
+  const socketInstanced = new THREE.InstancedMesh(socketGeo, socketMat, bulbCount);
+  socketInstanced.name = 'treeLightSockets';
+  const bulbMatricesByPool = bulbMaterialPool.map(() => []);
 
   for (let i = 0; i < bulbCount; i++) {
     const u = (i + 0.5) / bulbCount;
@@ -251,20 +319,30 @@ export function createTree(scene) {
       .set(outX - outZ * sway, droop, outZ + outX * sway)
       .normalize();
 
-    const assembly = new THREE.Group();
-    assembly.position.copy(wirePos);
-    assembly.quaternion.setFromUnitVectors(upAxis, bulbDir);
+    tmpQuat.setFromUnitVectors(upAxis, bulbDir);
 
-    const socket = new THREE.Mesh(socketGeo, socketMat);
-    socket.position.y = 0.012;
-    assembly.add(socket);
+    tmpPos.copy(wirePos).addScaledVector(bulbDir, 0.012);
+    tmpMat.compose(tmpPos, tmpQuat, tmpScale);
+    socketInstanced.setMatrixAt(i, tmpMat);
 
-    const bulb = new THREE.Mesh(bulbGeo, bulbMaterialPool[i % bulbMaterialPool.length].mat);
-    bulb.position.y = 0.026;
-    assembly.add(bulb);
-
-    group.add(assembly);
+    tmpPos.copy(wirePos).addScaledVector(bulbDir, 0.026);
+    tmpMat.compose(tmpPos, tmpQuat, tmpScale);
+    bulbMatricesByPool[i % bulbMaterialPool.length].push(tmpMat.clone());
   }
+  socketInstanced.instanceMatrix.needsUpdate = true;
+  group.add(socketInstanced);
+
+  bulbMaterialPool.forEach((entry, p) => {
+    const mats = bulbMatricesByPool[p];
+    if (!mats.length) return;
+    const inst = new THREE.InstancedMesh(bulbGeo, entry.mat, mats.length);
+    inst.name = `treeLightBulbs_${p}`;
+    for (let j = 0; j < mats.length; j++) {
+      inst.setMatrixAt(j, mats[j]);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    group.add(inst);
+  });
 
   // Mesh kerucut tak terlihat untuk raycasting saat menggeser ornamen
   const colliderHeight = TREE_BOUNDS.maxY - TREE_BOUNDS.minY;

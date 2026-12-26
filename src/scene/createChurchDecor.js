@@ -112,6 +112,41 @@ function createSharedMats() {
       roughness: 0.94,
       metalness: 0.0,
     }),
+    hayLight: new THREE.MeshStandardMaterial({
+      color: 0xe4c46a,
+      roughness: 0.93,
+      metalness: 0.0,
+    }),
+    hayDeep: new THREE.MeshStandardMaterial({
+      color: 0xb68d36,
+      roughness: 0.96,
+      metalness: 0.0,
+    }),
+    terracotta: new THREE.MeshStandardMaterial({
+      color: 0xb86240,
+      roughness: 0.86,
+      metalness: 0.02,
+    }),
+    terracottaDark: new THREE.MeshStandardMaterial({
+      color: 0x8f482d,
+      roughness: 0.88,
+      metalness: 0.02,
+    }),
+    iron: new THREE.MeshStandardMaterial({
+      color: 0x353a42,
+      roughness: 0.62,
+      metalness: 0.58,
+    }),
+    water: new THREE.MeshStandardMaterial({
+      color: 0x2b5a78,
+      roughness: 0.18,
+      metalness: 0.15,
+    }),
+    woodCut: new THREE.MeshStandardMaterial({
+      color: 0xc9a87c,
+      roughness: 0.88,
+      metalness: 0.0,
+    }),
     snow: new THREE.MeshStandardMaterial({
       color: 0xeef5fc,
       roughness: 0.92,
@@ -1613,8 +1648,385 @@ function createHayBale(mats, scale = 1) {
     bale.add(twine);
   }
 
+  // Helai jerami tipis mencuat di sudut/ujung bal agar tidak tampak seperti kotak polos
+  const wispGeo = new THREE.BoxGeometry(0.14, 0.02, 0.02);
+  const wispSpecs = [
+    [-0.25, 0.16, 0.08, 0.22, 0.35],
+    [-0.24, 0.07, -0.09, -0.18, -0.25],
+    [0.25, 0.18, -0.06, -0.24, 0.3],
+    [0.24, 0.09, 0.1, 0.15, -0.35],
+    [0.06, 0.245, 0.11, 0.08, 0.6],
+    [-0.08, 0.242, -0.1, -0.12, -0.45],
+    [0.02, 0.05, 0.145, 0.12, 1.35],
+  ];
+  wispSpecs.forEach(([wx, wy, wz, rz, ry], idx) => {
+    const wisp = new THREE.Mesh(wispGeo, idx % 2 === 0 ? mats.hayLight : mats.hayDeep);
+    wisp.position.set(wx, wy, wz);
+    wisp.rotation.set(0, ry, rz);
+    bale.add(wisp);
+  });
+
   bale.scale.setScalar(scale);
   return bale;
+}
+
+function createHayStack(mats, scale = 1) {
+  const stack = new THREE.Group();
+
+  const baseMound = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 1), mats.hayDeep);
+  baseMound.scale.set(1.18, 0.56, 1.08);
+  baseMound.position.set(0, 0.19, 0);
+  baseMound.rotation.y = 0.4;
+  baseMound.castShadow = true;
+  baseMound.receiveShadow = true;
+  stack.add(baseMound);
+
+  const midMound = new THREE.Mesh(new THREE.ConeGeometry(0.39, 0.44, 9), mats.hay);
+  midMound.position.set(0.02, 0.42, -0.01);
+  midMound.rotation.set(0.06, 0.85, -0.05);
+  midMound.castShadow = true;
+  midMound.receiveShadow = true;
+  stack.add(midMound);
+
+  const topCap = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), mats.hayLight);
+  topCap.scale.set(1.05, 0.72, 1.0);
+  topCap.position.set(-0.02, 0.55, 0.02);
+  topCap.rotation.set(0.2, 0.6, 0.15);
+  topCap.castShadow = true;
+  topCap.receiveShadow = true;
+  stack.add(topCap);
+
+  // Tali ikat rustic tipis di bagian tengah tumpukan jerami
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.014, 6, 18), mats.woodWarm);
+  band.rotation.x = Math.PI / 2;
+  band.position.y = 0.28;
+  stack.add(band);
+
+  // Helai jerami mencuat di sekeliling dasar dan puncak
+  const stalkGeo = new THREE.BoxGeometry(0.2, 0.018, 0.022);
+  const stalkCount = 12;
+  for (let i = 0; i < stalkCount; i++) {
+    const a = (i / stalkCount) * Math.PI * 2 + (i % 3) * 0.15;
+    const isTop = i >= 8;
+    const r = isTop ? 0.14 : 0.36;
+    const sy = isTop ? 0.56 + (i % 2) * 0.04 : 0.06 + (i % 3) * 0.08;
+    const stalk = new THREE.Mesh(
+      stalkGeo,
+      i % 3 === 0 ? mats.hayLight : i % 3 === 1 ? mats.hay : mats.hayDeep
+    );
+    stalk.position.set(Math.cos(a) * r, sy, Math.sin(a) * r);
+    stalk.rotation.set(0, -a, isTop ? 0.65 : -0.22 + (i % 2) * 0.28);
+    stack.add(stalk);
+  }
+
+  stack.scale.setScalar(scale);
+  return stack;
+}
+
+function createLooseStrawPatch(mats, seed = 1, radius = 0.35) {
+  const patch = new THREE.Group();
+  let s = (Math.abs(Math.floor(seed * 9973)) + 17) >>> 0;
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+
+  const count = 12;
+  const strawMats = [mats.hay, mats.hayLight, mats.hayDeep];
+  for (let i = 0; i < count; i++) {
+    const len = 0.18 + rand() * 0.1;
+    const geo = new THREE.BoxGeometry(len, 0.012, 0.024);
+    const blade = new THREE.Mesh(geo, strawMats[i % strawMats.length]);
+    const angle = rand() * Math.PI * 2;
+    const dist = Math.sqrt(rand()) * radius;
+    blade.position.set(Math.cos(angle) * dist, 0.008 + (i % 3) * 0.004, Math.sin(angle) * dist);
+    blade.rotation.set((rand() - 0.5) * 0.08, rand() * Math.PI, (rand() - 0.5) * 0.08);
+    blade.receiveShadow = true;
+    patch.add(blade);
+  }
+
+  return patch;
+}
+
+function createWoodenCrate(mats, scale = 1) {
+  const crate = new THREE.Group();
+  const s = 0.36;
+
+  const core = new THREE.Mesh(new THREE.BoxGeometry(s - 0.04, s - 0.04, s - 0.04), mats.woodDark);
+  core.position.y = s / 2;
+  core.castShadow = true;
+  core.receiveShadow = true;
+  crate.add(core);
+
+  // Rangka bilah sisi & sudut
+  const beamGeo = new THREE.BoxGeometry(s, 0.045, 0.032);
+  const diagGeo = new THREE.BoxGeometry(s * 1.12, 0.036, 0.024);
+  for (let side = 0; side < 4; side++) {
+    const face = new THREE.Group();
+    face.position.y = s / 2;
+    face.rotation.y = (side * Math.PI) / 2;
+
+    const zOff = s / 2 - 0.012;
+    const topBar = new THREE.Mesh(beamGeo, mats.woodLight);
+    topBar.position.set(0, s / 2 - 0.022, zOff);
+    face.add(topBar);
+
+    const botBar = new THREE.Mesh(beamGeo, mats.woodLight);
+    botBar.position.set(0, -s / 2 + 0.022, zOff);
+    face.add(botBar);
+
+    const diag = new THREE.Mesh(diagGeo, mats.woodWarm);
+    diag.position.set(0, 0, zOff - 0.003);
+    diag.rotation.z = side % 2 === 0 ? 0.78 : -0.78;
+    face.add(diag);
+
+    crate.add(face);
+  }
+
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(s + 0.01, 0.028, s + 0.01), mats.woodLight);
+  lid.position.y = s - 0.014;
+  lid.castShadow = true;
+  lid.receiveShadow = true;
+  crate.add(lid);
+
+  crate.scale.setScalar(scale);
+  return crate;
+}
+
+function createWoodenBarrel(mats, scale = 1) {
+  const barrel = new THREE.Group();
+
+  const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.135, 0.22, 12), mats.woodWarm);
+  lower.position.y = 0.11;
+  lower.castShadow = true;
+  lower.receiveShadow = true;
+  barrel.add(lower);
+
+  const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.165, 0.22, 12), mats.woodWarm);
+  upper.position.y = 0.33;
+  upper.castShadow = true;
+  upper.receiveShadow = true;
+  barrel.add(upper);
+
+  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.02, 12), mats.woodDark);
+  lid.position.y = 0.43;
+  lid.receiveShadow = true;
+  barrel.add(lid);
+
+  for (const [hy, hr] of [
+    [0.09, 0.148],
+    [0.35, 0.148],
+  ]) {
+    const hoop = new THREE.Mesh(new THREE.TorusGeometry(hr, 0.012, 6, 16), mats.iron);
+    hoop.rotation.x = Math.PI / 2;
+    hoop.position.y = hy;
+    barrel.add(hoop);
+  }
+
+  barrel.scale.setScalar(scale);
+  return barrel;
+}
+
+function createWaterTrough(mats, scale = 1) {
+  const trough = new THREE.Group();
+
+  // Kaki silang pendek
+  const legGeo = new THREE.BoxGeometry(0.036, 0.2, 0.036);
+  for (const lx of [-0.24, 0.24]) {
+    for (const side of [-1, 1]) {
+      const leg = new THREE.Mesh(legGeo, mats.woodDark);
+      leg.position.set(lx, 0.09, side * 0.04);
+      leg.rotation.x = side * 0.42;
+      leg.castShadow = true;
+      trough.add(leg);
+    }
+  }
+
+  // Bak palungan kayu persegi panjang
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 0.26), mats.woodWarm);
+  body.position.y = 0.19;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  trough.add(body);
+
+  // Dinding bibir atas agar tampak berongga
+  const wallLongGeo = new THREE.BoxGeometry(0.64, 0.055, 0.032);
+  for (const sz of [-0.12, 0.12]) {
+    const wall = new THREE.Mesh(wallLongGeo, mats.woodLight);
+    wall.position.set(0, 0.26, sz);
+    wall.castShadow = true;
+    trough.add(wall);
+  }
+  const wallShortGeo = new THREE.BoxGeometry(0.032, 0.055, 0.27);
+  for (const sx of [-0.305, 0.305]) {
+    const wall = new THREE.Mesh(wallShortGeo, mats.woodLight);
+    wall.position.set(sx, 0.26, 0);
+    wall.castShadow = true;
+    trough.add(wall);
+  }
+
+  // Permukaan air tenang
+  const waterSurface = new THREE.Mesh(new THREE.BoxGeometry(0.57, 0.02, 0.2), mats.water);
+  waterSurface.position.y = 0.258;
+  waterSurface.receiveShadow = true;
+  trough.add(waterSurface);
+
+  trough.scale.setScalar(scale);
+  return trough;
+}
+
+function createFirewoodStack(mats, scale = 1) {
+  const stack = new THREE.Group();
+  const logLen = 0.46;
+  const logR = 0.055;
+  const barkGeo = new THREE.CylinderGeometry(logR, logR * 1.04, logLen, 8);
+  const cutGeo = new THREE.CylinderGeometry(logR * 0.9, logR * 0.9, logLen + 0.012, 8);
+  barkGeo.rotateX(Math.PI / 2);
+  cutGeo.rotateX(Math.PI / 2);
+
+  const rows = [
+    { count: 4, y: logR },
+    { count: 3, y: logR * 2.7 },
+    { count: 2, y: logR * 4.4 },
+  ];
+  rows.forEach((row, rIdx) => {
+    const spacing = logR * 2.05;
+    for (let i = 0; i < row.count; i++) {
+      const lx = (i - (row.count - 1) / 2) * spacing;
+      const log = new THREE.Mesh(barkGeo, rIdx % 2 === 0 ? mats.woodDark : mats.woodWarm);
+      log.position.set(lx, row.y, 0);
+      log.rotation.y = (i % 2 === 0 ? 0.03 : -0.03);
+      log.castShadow = true;
+      log.receiveShadow = true;
+      stack.add(log);
+
+      const cutEnd = new THREE.Mesh(cutGeo, mats.woodCut);
+      cutEnd.position.set(lx, row.y, 0);
+      stack.add(cutEnd);
+    }
+  });
+
+  // Lapisan salju tipis di puncak tumpukan kayu bakar
+  const snowCap = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.038, logLen * 0.88), mats.snow);
+  snowCap.position.set(0, logR * 5.25, 0);
+  snowCap.receiveShadow = true;
+  stack.add(snowCap);
+
+  stack.scale.setScalar(scale);
+  return stack;
+}
+
+function createClayAmphora(mats, scale = 1) {
+  const amphora = new THREE.Group();
+
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), mats.terracotta);
+  body.scale.set(0.92, 1.25, 0.92);
+  body.position.y = 0.135;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  amphora.add(body);
+
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.068, 0.04, 10), mats.terracottaDark);
+  foot.position.y = 0.02;
+  amphora.add(foot);
+
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.056, 0.11, 10), mats.terracotta);
+  neck.position.y = 0.28;
+  neck.castShadow = true;
+  amphora.add(neck);
+
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.011, 7, 14), mats.terracottaDark);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.335;
+  amphora.add(rim);
+
+  const handleGeo = new THREE.TorusGeometry(0.052, 0.01, 6, 12, Math.PI * 1.1);
+  for (const side of [-1, 1]) {
+    const handle = new THREE.Mesh(handleGeo, mats.terracottaDark);
+    handle.position.set(side * 0.078, 0.245, 0);
+    handle.rotation.z = side * -Math.PI * 0.5;
+    amphora.add(handle);
+  }
+
+  amphora.scale.setScalar(scale);
+  return amphora;
+}
+
+function createGroundLantern(mats, flames, phase = 0, scale = 1) {
+  const lantern = new THREE.Group();
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.115, 0.045, 6), mats.iron);
+  base.position.y = 0.0225;
+  base.castShadow = true;
+  base.receiveShadow = true;
+  lantern.add(base);
+
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0xffe49c,
+    emissive: 0xffb84d,
+    emissiveIntensity: 1.5,
+    roughness: 0.22,
+  });
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.068, 0.17, 6), glassMat);
+  glass.position.y = 0.13;
+  lantern.add(glass);
+
+  const strutGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.18, 5);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const strut = new THREE.Mesh(strutGeo, mats.iron);
+    strut.position.set(Math.cos(a) * 0.074, 0.13, Math.sin(a) * 0.074);
+    lantern.add(strut);
+  }
+
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.095, 6), mats.iron);
+  roof.position.y = 0.255;
+  roof.castShadow = true;
+  lantern.add(roof);
+
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.007, 6, 12), mats.gold);
+  ring.position.y = 0.315;
+  lantern.add(ring);
+
+  const flameMat = new THREE.MeshStandardMaterial({
+    color: 0xfff3c4,
+    emissive: 0xffb042,
+    emissiveIntensity: 2.25,
+    roughness: 0.2,
+  });
+  const flameMesh = new THREE.Mesh(new THREE.SphereGeometry(0.036, 7, 7), flameMat);
+  flameMesh.scale.set(0.76, 1.4, 0.76);
+  flameMesh.position.y = 0.13;
+  lantern.add(flameMesh);
+
+  flames.push({ mesh: flameMesh, mat: flameMat, phase, baseIntensity: 2.25 });
+  lantern.scale.setScalar(scale);
+  return lantern;
+}
+
+function createSnowShrub(mats, scale = 1) {
+  const shrub = new THREE.Group();
+  const puffs = [
+    [0, 0.12, 0, 0.18, 0.26, mats.green],
+    [-0.12, 0.09, 0.06, 0.14, 0.2, mats.greenDeep],
+    [0.13, 0.1, -0.04, 0.15, 0.21, mats.greenDeep],
+    [0.02, 0.08, 0.11, 0.12, 0.17, mats.greenLight],
+  ];
+  for (const [px, py, pz, r, h, mat] of puffs) {
+    const tuft = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), mat);
+    tuft.position.set(px, py, pz);
+    tuft.castShadow = true;
+    tuft.receiveShadow = true;
+    shrub.add(tuft);
+
+    const snowCap = new THREE.Mesh(new THREE.DodecahedronGeometry(r * 0.56, 0), mats.snow);
+    snowCap.scale.set(1.05, 0.45, 1.05);
+    snowCap.position.set(px, py + h * 0.36, pz);
+    snowCap.receiveShadow = true;
+    shrub.add(snowCap);
+  }
+  shrub.scale.setScalar(scale);
+  return shrub;
 }
 
 function createSculptedMountainGeo({
@@ -2022,6 +2434,18 @@ function buildNativityCreche(mats, mountainMat, flames, stars, registerHill) {
     root.add(step);
   }
 
+  // Batu tepi (curb) rustic mengapit kiri-kanan 3 anak tangga agar menyatu dengan lereng salju
+  for (const side of [-1, 1]) {
+    const curbSpecs = [
+      [1.06, 1.56, 0.03, 0.18, 0.16, 0.22, 0.12],
+      [1.18, 1.9, -0.04, 0.2, 0.15, 0.23, -0.18],
+      [1.28, 2.24, -0.11, 0.22, 0.14, 0.24, 0.24],
+    ];
+    for (const [cx, cz, cy, sx, sy, sz, rotY] of curbSpecs) {
+      addBoulder(side * cx, cy, cz, sx, sy, sz, 0.04, side * rotY, 0.04, 1, false);
+    }
+  }
+
   // Dinding batu tebing belakang rapi membingkai dalam goa
   const backBoulders = [
     [-2.05, 1.05, -1.32, 0.92, 1.12, 0.64, 0.16, 0.35, 0.08, 0],
@@ -2159,19 +2583,42 @@ function buildNativityCreche(mats, mountainMat, flames, stars, registerHill) {
     addBoulder(rx, localGroundY(rx, rz) + ryOff, rz, sx, sy, sz, rotX, rotY, rotZ, matIdx, withSnow);
   }
 
-  // 4 batu pijakan datar menuju pintu kandang Natal (menempel rapi di salju)
-  for (const [sx, sz, srx, srz, rotY] of [
-    [-0.12, 2.08, 0.48, 0.28, 0.08],
-    [0.16, 2.48, 0.44, 0.26, -0.12],
-    [-0.08, 2.86, 0.4, 0.24, 0.15],
-    [0.08, 3.22, 0.36, 0.22, -0.08],
-  ]) {
-    const stone = new THREE.Mesh(boulderGeo, rockMidMat);
-    stone.scale.set(srx, 0.075, srz);
-    stone.position.set(sx, localGroundY(sx, sz) + 0.02, sz);
+  // Hamparan flagstone penyambut (landing apron) menyambung mulus dari anak tangga ke-3 ke jalur setapak
+  const landingFlags = [
+    [-0.72, 2.52, 0.22, 0.15, 0.14, 0],
+    [-0.24, 2.54, 0.24, 0.16, -0.08, 1],
+    [0.24, 2.52, 0.23, 0.15, 0.1, 2],
+    [0.72, 2.54, 0.21, 0.14, -0.14, 0],
+    [-0.5, 2.74, 0.21, 0.14, -0.12, 2],
+    [0.0, 2.76, 0.24, 0.17, 0.06, 1],
+    [0.48, 2.75, 0.22, 0.15, -0.1, 0],
+    [-0.28, 2.94, 0.19, 0.13, 0.18, 1],
+    [0.2, 2.96, 0.2, 0.14, -0.15, 2],
+    [-0.04, 3.06, 0.17, 0.12, 0.08, 0],
+  ];
+  for (const [sx, sz, srx, srz, rotY, matIdx] of landingFlags) {
+    const stone = new THREE.Mesh(boulderGeo, rockMats[matIdx % rockMats.length]);
+    stone.scale.set(srx, 0.036, srz);
+    stone.position.set(sx, localGroundY(sx, sz) + 0.015, sz);
     stone.rotation.y = rotY;
     stone.receiveShadow = true;
     root.add(stone);
+  }
+
+  // 2 lentera penyambut di kiri-kanan kaki tangga di atas batu rendah
+  for (const side of [-1, 1]) {
+    const lx = side * 1.28;
+    const lz = 2.48;
+    const lgY = localGroundY(lx, lz);
+    const plinth = new THREE.Mesh(boulderGeo, rockDarkMat);
+    plinth.scale.set(0.18, 0.06, 0.18);
+    plinth.position.set(lx, lgY + 0.02, lz);
+    plinth.receiveShadow = true;
+    root.add(plinth);
+
+    const gLantern = createGroundLantern(mats, flames, side > 0 ? 2.4 : 1.1, 0.95);
+    gLantern.position.set(lx, lgY + 0.075, lz);
+    root.add(gLantern);
   }
 
   // Struktur Kandang Kayu Alkitabiah rapi di bagian depan (z = +0.25..+1.55)
@@ -2397,15 +2844,59 @@ function buildNativityCreche(mats, mountainMat, flames, stars, registerHill) {
   root.add(ox);
 
   for (const [hx, hy, hz, hRot] of [
-    [-1.58, 0.12, -0.72, 0.25],
-    [-1.46, 0.36, -0.76, 0.1],
-    [1.56, 0.12, -0.72, -0.3],
+    [-1.58, 0.165, -0.72, 0.25],
+    [-1.46, 0.405, -0.76, 0.1],
+    [-1.72, 0.165, -0.32, 1.15],
+    [-1.12, 0.165, -0.88, -0.22],
+    [1.56, 0.165, -0.72, -0.3],
+    [1.48, 0.405, -0.76, -0.08],
+    [1.55, 0.165, 0.72, 0.42],
   ]) {
     const bale = createHayBale(mats, 1.0);
     bale.position.set(hx, hy, hz);
     bale.rotation.y = hRot;
     root.add(bale);
   }
+
+  // Hamparan jerami tipis berserakan di lantai kandang agar tidak tampak polos rata
+  const indoorStrawPatches = [
+    [-0.02, 0.28, 1.1, 0.42],
+    [-0.86, 0.45, 2.3, 0.36],
+    [0.86, 0.5, 3.7, 0.36],
+    [-1.24, -0.18, 4.9, 0.4],
+    [1.22, -0.16, 6.2, 0.4],
+    [-1.42, 0.78, 7.5, 0.34],
+    [1.34, 0.84, 8.8, 0.32],
+    [0.08, -0.58, 10.1, 0.38],
+  ];
+  for (const [px, pz, seed, radius] of indoorStrawPatches) {
+    const patch = createLooseStrawPatch(mats, seed, radius);
+    patch.position.set(px, 0.166, pz);
+    root.add(patch);
+  }
+
+  // Palungan minum dekat keledai, peti & tong kayu, serta kendi tanah liat di dalam kandang
+  const indoorTrough = createWaterTrough(mats, 0.62);
+  indoorTrough.position.set(-1.42, 0.165, 0.42);
+  indoorTrough.rotation.y = 0.38;
+  root.add(indoorTrough);
+
+  const indoorCrate = createWoodenCrate(mats, 0.65);
+  indoorCrate.position.set(1.74, 0.165, -0.22);
+  indoorCrate.rotation.y = -0.28;
+  root.add(indoorCrate);
+
+  const indoorBarrel = createWoodenBarrel(mats, 0.65);
+  indoorBarrel.position.set(1.76, 0.165, 0.24);
+  root.add(indoorBarrel);
+
+  const indoorAmphora1 = createClayAmphora(mats, 0.72);
+  indoorAmphora1.position.set(1.24, 0.165, 0.88);
+  root.add(indoorAmphora1);
+
+  const indoorAmphora2 = createClayAmphora(mats, 0.56);
+  indoorAmphora2.position.set(1.42, 0.165, 0.96);
+  root.add(indoorAmphora2);
 
   // Malaikat melayang di bawah balok lengkung kandang dengan sayap bulu berlapis & halo bersinar
   const angel = new THREE.Group();
@@ -2500,8 +2991,11 @@ function buildNativityCreche(mats, mountainMat, flames, stars, registerHill) {
     { x: -1.35, z: 2.28, rotY: 1.15, s: 0.92, headYaw: -0.22, headPitch: -0.06, hasBell: true },
     { x: -2.28, z: 2.38, rotY: 0.78, s: 0.8, headYaw: 0.16, headPitch: 0.32, hasBell: false },
     { x: -1.55, z: 2.75, rotY: 1.38, s: 0.74, headYaw: 0.3, headPitch: -0.14, hasBell: false },
+    { x: -2.55, z: 2.28, rotY: 0.42, s: 0.58, headYaw: -0.25, headPitch: 0.12, hasBell: false },
+    { x: -1.96, z: 2.94, rotY: -0.68, s: 0.76, headYaw: 0.12, headPitch: 0.36, hasBell: false },
     { x: 1.38, z: 2.26, rotY: -1.12, s: 0.9, headYaw: 0.2, headPitch: -0.05, hasBell: true },
     { x: 2.22, z: 2.42, rotY: -0.82, s: 0.78, headYaw: -0.18, headPitch: 0.28, hasBell: false },
+    { x: 2.45, z: 2.58, rotY: -1.25, s: 0.56, headYaw: 0.22, headPitch: -0.08, hasBell: false },
   ];
   for (const sp of sheepSpecs) {
     const sheep = createSheep(mats, sp.s, {
@@ -2512,6 +3006,84 @@ function buildNativityCreche(mats, mountainMat, flames, stars, registerHill) {
     sheep.position.set(sp.x, localGroundY(sp.x, sp.z), sp.z);
     sheep.rotation.y = sp.rotY;
     root.add(sheep);
+  }
+
+  // --- PROPERI LUAR KANDANG: tumpukan jerami, kayu bakar, palungan air, peti/tong & semak bersalju ---
+  // Sisi kiri (sekitar gembala muda & pagar kiri)
+  const leftHayStack = createHayStack(mats, 0.95);
+  leftHayStack.position.set(-2.72, localGroundY(-2.72, 1.78), 1.78);
+  root.add(leftHayStack);
+
+  for (const [bx, bz, rotY] of [
+    [-2.42, 1.48, 0.65],
+    [-2.96, 2.08, -0.45],
+  ]) {
+    const bale = createHayBale(mats, 0.85);
+    bale.position.set(bx, localGroundY(bx, bz), bz);
+    bale.rotation.y = rotY;
+    root.add(bale);
+  }
+  for (const [px, pz, seed, rad] of [
+    [-2.58, 2.02, 12.4, 0.44],
+    [-2.98, 1.72, 15.7, 0.36],
+  ]) {
+    const patch = createLooseStrawPatch(mats, seed, rad);
+    patch.position.set(px, localGroundY(px, pz) + 0.015, pz);
+    root.add(patch);
+  }
+
+  const firewoodLeft = createFirewoodStack(mats, 0.82);
+  firewoodLeft.position.set(-3.05, localGroundY(-3.05, 1.28), 1.28);
+  firewoodLeft.rotation.y = 0.58;
+  root.add(firewoodLeft);
+
+  const outerTrough = createWaterTrough(mats, 0.72);
+  outerTrough.position.set(-2.28, localGroundY(-2.28, 2.75), 2.75);
+  outerTrough.rotation.y = 0.42;
+  root.add(outerTrough);
+
+  // Sisi kanan (sekitar gembala tua & pagar kanan)
+  const rightHayStack = createHayStack(mats, 0.9);
+  rightHayStack.position.set(2.76, localGroundY(2.76, 1.75), 1.75);
+  root.add(rightHayStack);
+
+  const rightBale = createHayBale(mats, 0.84);
+  rightBale.position.set(2.44, localGroundY(2.44, 1.98), 1.98);
+  rightBale.rotation.y = -0.52;
+  root.add(rightBale);
+
+  const rightStrawPatch = createLooseStrawPatch(mats, 19.3, 0.42);
+  rightStrawPatch.position.set(2.62, localGroundY(2.62, 2.06) + 0.015, 2.06);
+  root.add(rightStrawPatch);
+
+  const rightBarrel = createWoodenBarrel(mats, 0.76);
+  rightBarrel.position.set(2.58, localGroundY(2.58, 1.38), 1.38);
+  root.add(rightBarrel);
+
+  const rightCrate = createWoodenCrate(mats, 0.72);
+  rightCrate.position.set(2.88, localGroundY(2.88, 1.34), 1.34);
+  rightCrate.rotation.y = 0.34;
+  root.add(rightCrate);
+
+  const rightAmphora1 = createClayAmphora(mats, 0.74);
+  rightAmphora1.position.set(2.48, localGroundY(2.48, 2.18), 2.18);
+  root.add(rightAmphora1);
+
+  const rightAmphora2 = createClayAmphora(mats, 0.56);
+  rightAmphora2.position.set(2.72, localGroundY(2.72, 2.22), 2.22);
+  root.add(rightAmphora2);
+
+  // Semak cemara kecil bersalju di dekat batu-batu kiri & kanan
+  for (const [sx, sz, sc, rotY] of [
+    [-3.38, 1.05, 0.88, 0.4],
+    [-3.52, 2.02, 0.72, 1.8],
+    [3.36, 1.08, 0.86, 2.2],
+    [3.48, 2.05, 0.74, 0.9],
+  ]) {
+    const shrub = createSnowShrub(mats, sc);
+    shrub.position.set(sx, localGroundY(sx, sz), sz);
+    shrub.rotation.y = rotY;
+    root.add(shrub);
   }
 
   // Pot Poinsettia & Lilin besar mengapit pintu kandang Natal
@@ -3237,8 +3809,10 @@ const WISE_MEN_TRAIL_WAYPOINTS = [
   new THREE.Vector3(16.0, 0, 11.4),
   new THREE.Vector3(18.0, 0, 6.6),
   new THREE.Vector3(18.8, 0, 2.4),
-  new THREE.Vector3(15.8, 0, -1.5),
-  new THREE.Vector3(13.85, 0, -4.15),
+  new THREE.Vector3(15.4, 0, -0.8),
+  new THREE.Vector3(13.65, 0, -3.75),
+  new THREE.Vector3(14.05, 0, -4.72),
+  new THREE.Vector3(15.05, 0, -5.42),
 ];
 
 const WISE_MEN_TRAIL_CURVE = new THREE.CatmullRomCurve3(WISE_MEN_TRAIL_WAYPOINTS);
@@ -3260,7 +3834,7 @@ function buildWiseMenTrail(mats, flames, getSurfaceHeightAt) {
   root.name = 'wise-men-caravan-trail';
 
   // 1. Pita bekas jalan setapak terinjak salju dengan tanggul salju di kiri-kanan
-  const segCount = 96;
+  const segCount = 120;
   const crossU = [-1.0, -0.72, -0.46, 0.0, 0.46, 0.72, 1.0];
   const crossY = [-0.08, 0.085, 0.055, 0.062, 0.055, 0.085, -0.08];
   const cols = crossU.length;
@@ -3290,9 +3864,12 @@ function buildWiseMenTrail(mats, flames, getSurfaceHeightAt) {
     const px = -tz;
     const pz = tx;
 
-    const endFlare = t < 0.08 || t > 0.92 ? 0.16 : 0;
-    const halfWidth = 0.92 + Math.sin(t * Math.PI * 5.0) * 0.08 + endFlare;
-    const endFade = Math.min(1, Math.min(t / 0.05, (1 - t) / 0.05));
+    const startFlare = t < 0.08 ? (1 - t / 0.08) * 0.16 : 0;
+    const endFlare = t > 0.84 ? ((t - 0.84) / 0.16) * 0.42 : 0;
+    const halfWidth = 0.92 + Math.sin(t * Math.PI * 5.0) * 0.08 + startFlare + endFlare;
+    const startFade = Math.min(1, t / 0.05);
+    const endFade = t > 0.96 ? Math.max(0.35, (1 - t) / 0.04) : 1;
+    const endMask = Math.min(startFade, endFade);
 
     for (let k = 0; k < cols; k++) {
       const u = crossU[k];
@@ -3312,7 +3889,7 @@ function buildWiseMenTrail(mats, flames, getSurfaceHeightAt) {
         tmpColor.copy(earthCore).lerp(earthAlt, mottle * 0.45);
       }
       if (Math.abs(u) < 0.99) {
-        tmpColor.lerp(snowGround, 1 - endFade);
+        tmpColor.lerp(snowGround, 1 - endMask);
       }
       colors.push(tmpColor.r, tmpColor.g, tmpColor.b);
     }
@@ -3347,7 +3924,7 @@ function buildWiseMenTrail(mats, flames, getSurfaceHeightAt) {
   ribbonMesh.receiveShadow = true;
   root.add(ribbonMesh);
 
-  // 2. 26 batu pijakan usang mengikuti kemiringan lereng bukit sepanjang jalur
+  // 2. 34 batu pijakan usang mengikuti kemiringan lereng bukit sepanjang jalur (lebih rapat di dekat tangga)
   const stoneGeo = new THREE.DodecahedronGeometry(1, 0);
   const stoneMats = [
     new THREE.MeshStandardMaterial({ color: 0x626973, roughness: 0.94, metalness: 0.02, flatShading: true }),
@@ -3358,10 +3935,28 @@ function buildWiseMenTrail(mats, flames, getSurfaceHeightAt) {
   const slopeQuat = new THREE.Quaternion();
   const yawQuat = new THREE.Quaternion();
   const eps = 0.25;
-  const stoneCount = 26;
+  const stoneCount = 34;
+
+  const placeTrailStone = (sx, sz, tx, tz, srx, srz, sry, yawOffset, matIdx) => {
+    const sy = getSurfaceHeightAt(sx, sz) + 0.048;
+    const hX1 = getSurfaceHeightAt(sx + eps, sz);
+    const hX0 = getSurfaceHeightAt(sx - eps, sz);
+    const hZ1 = getSurfaceHeightAt(sx, sz + eps);
+    const hZ0 = getSurfaceHeightAt(sx, sz - eps);
+    slopeNormal.set(-(hX1 - hX0) / (2 * eps), 1, -(hZ1 - hZ0) / (2 * eps)).normalize();
+
+    const stone = new THREE.Mesh(stoneGeo, stoneMats[matIdx % stoneMats.length]);
+    stone.scale.set(srx, sry, srz);
+    stone.position.set(sx, sy, sz);
+    slopeQuat.setFromUnitVectors(upVec, slopeNormal);
+    yawQuat.setFromAxisAngle(upVec, Math.atan2(tx, tz) + yawOffset);
+    stone.quaternion.copy(slopeQuat).multiply(yawQuat);
+    stone.receiveShadow = true;
+    root.add(stone);
+  };
 
   for (let i = 0; i < stoneCount; i++) {
-    const t = 0.06 + (i / (stoneCount - 1)) * 0.89;
+    const t = 0.05 + (i / (stoneCount - 1)) * 0.91;
     WISE_MEN_TRAIL_CURVE.getPointAt(t, pt);
     WISE_MEN_TRAIL_CURVE.getTangentAt(t, tan);
 
@@ -3371,28 +3966,69 @@ function buildWiseMenTrail(mats, flames, getSurfaceHeightAt) {
     const px = -tz;
     const pz = tx;
 
-    const sideOff = (i % 2 === 0 ? 1 : -1) * (0.12 + 0.14 * Math.abs(Math.sin(i * 1.9)));
-    const sx = pt.x + px * sideOff;
-    const sz = pt.z + pz * sideOff;
-    const sy = getSurfaceHeightAt(sx, sz) + 0.048;
-
-    const hX1 = getSurfaceHeightAt(sx + eps, sz);
-    const hX0 = getSurfaceHeightAt(sx - eps, sz);
-    const hZ1 = getSurfaceHeightAt(sx, sz + eps);
-    const hZ0 = getSurfaceHeightAt(sx, sz - eps);
-    slopeNormal.set(-(hX1 - hX0) / (2 * eps), 1, -(hZ1 - hZ0) / (2 * eps)).normalize();
-
     const srx = 0.28 + ((i * 37) % 15) * 0.01;
     const srz = 0.2 + ((i * 53) % 11) * 0.01;
-    const stone = new THREE.Mesh(stoneGeo, stoneMats[i % stoneMats.length]);
-    stone.scale.set(srx, 0.065, srz);
-    stone.position.set(sx, sy, sz);
+    if (t > 0.86) {
+      // Berpasangan lebih rapat agar menyambung mulus dengan flagstone apron di depan tangga
+      for (const side of [-1, 1]) {
+        const pairOff = side * (0.28 + (i % 2) * 0.14);
+        placeTrailStone(
+          pt.x + px * pairOff,
+          pt.z + pz * pairOff,
+          tx,
+          tz,
+          srx * 1.05,
+          srz * 1.05,
+          0.068,
+          Math.sin(i * 2.1 + side) * 0.22,
+          i + (side > 0 ? 1 : 0)
+        );
+      }
+    } else {
+      const sideOff = (i % 2 === 0 ? 1 : -1) * (0.12 + 0.14 * Math.abs(Math.sin(i * 1.9)));
+      placeTrailStone(
+        pt.x + px * sideOff,
+        pt.z + pz * sideOff,
+        tx,
+        tz,
+        srx,
+        srz,
+        0.065,
+        Math.sin(i * 2.7) * 0.25,
+        i
+      );
+    }
+  }
 
-    slopeQuat.setFromUnitVectors(upVec, slopeNormal);
-    yawQuat.setFromAxisAngle(upVec, Math.atan2(tx, tz) + Math.sin(i * 2.7) * 0.25);
-    stone.quaternion.copy(slopeQuat).multiply(yawQuat);
-    stone.receiveShadow = true;
-    root.add(stone);
+  // Kerikil tepi kecil tersebar alami di pinggir kiri-kanan jalur (terutama tikungan menuju kandang)
+  const pebbleCount = 18;
+  for (let i = 0; i < pebbleCount; i++) {
+    const t = i < 12 ? 0.65 + (i / 11) * 0.3 : 0.2 + ((i - 12) / 5) * 0.42;
+    WISE_MEN_TRAIL_CURVE.getPointAt(t, pt);
+    WISE_MEN_TRAIL_CURVE.getTangentAt(t, tan);
+
+    const tLen = Math.hypot(tan.x, tan.z) || 1;
+    const tx = tan.x / tLen;
+    const tz = tan.z / tLen;
+    const px = -tz;
+    const pz = tx;
+
+    const endFlare = t > 0.84 ? ((t - 0.84) / 0.16) * 0.42 : 0;
+    const halfWidth = 0.92 + Math.sin(t * Math.PI * 5.0) * 0.08 + endFlare;
+    const side = i % 2 === 0 ? -1 : 1;
+    const radialFactor = 0.72 + ((i * 29) % 24) * 0.01;
+    const offset = side * halfWidth * radialFactor;
+    placeTrailStone(
+      pt.x + px * offset,
+      pt.z + pz * offset,
+      tx,
+      tz,
+      0.11 + (i % 3) * 0.03,
+      0.09 + ((i + 1) % 3) * 0.025,
+      0.055,
+      i * 0.7,
+      i + 1
+    );
   }
 
   // 3. 3 tiang lentera kayu kokoh tinggi (sebanding dengan 3 Raja & unta, tertanam dalam di lereng)
@@ -3404,7 +4040,7 @@ function buildWiseMenTrail(mats, flames, getSurfaceHeightAt) {
   const lanternPosts = [
     { t: 0.24, side: -1, phase: 0.7 },
     { t: 0.54, side: 1, phase: 1.9 },
-    { t: 0.91, side: -1, phase: 3.1 },
+    { t: 0.84, side: -1, phase: 3.1 },
   ];
   for (const lp of lanternPosts) {
     WISE_MEN_TRAIL_CURVE.getPointAt(lp.t, pt);
@@ -3505,6 +4141,32 @@ function buildWiseMenTrail(mats, flames, getSurfaceHeightAt) {
     postGroup.rotation.y = Math.atan2(-pz, px);
     root.add(postGroup);
   }
+
+  // 4. Klaster properti tepi jalan (wayside props) di tikungan menuju kandang Natal (world scale = 1.0)
+  const placeAlongTrail = (t, sideOffset, obj, rotY = 0) => {
+    WISE_MEN_TRAIL_CURVE.getPointAt(t, pt);
+    WISE_MEN_TRAIL_CURVE.getTangentAt(t, tan);
+    const tLen = Math.hypot(tan.x, tan.z) || 1;
+    const px = -tan.z / tLen;
+    const pz = tan.x / tLen;
+    const wx = pt.x + px * sideOffset;
+    const wz = pt.z + pz * sideOffset;
+    obj.position.set(wx, getSurfaceHeightAt(wx, wz), wz);
+    obj.rotation.y = rotY;
+    root.add(obj);
+  };
+
+  placeAlongTrail(0.79, 1.95, createHayStack(mats, 1.55), 0.3);
+  placeAlongTrail(0.76, 1.68, createHayBale(mats, 1.65), 0.65);
+  placeAlongTrail(0.81, 1.65, createHayBale(mats, 1.55), -0.4);
+  placeAlongTrail(0.79, 1.62, createLooseStrawPatch(mats, 31.2, 0.75), 0);
+
+  placeAlongTrail(0.82, -1.9, createWoodenBarrel(mats, 1.45), 0.2);
+  placeAlongTrail(0.84, -1.98, createWoodenCrate(mats, 1.4), -0.35);
+
+  placeAlongTrail(0.75, -1.85, createSnowShrub(mats, 1.65), 0.8);
+  placeAlongTrail(0.83, 2.15, createSnowShrub(mats, 1.45), 2.1);
+  placeAlongTrail(0.86, -2.05, createSnowShrub(mats, 1.75), 1.4);
 
   return root;
 }

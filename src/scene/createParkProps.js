@@ -32,13 +32,13 @@ function createNoteTexture(glyph) {
   const ctx = canvas.getContext('2d');
 
   ctx.clearRect(0, 0, size, size);
-  ctx.font = 'bold 88px Georgia, "Times New Roman", serif';
+  ctx.font = 'bold 74px Georgia, "Times New Roman", serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.shadowColor = 'rgba(255, 208, 92, 0.95)';
-  ctx.shadowBlur = 18;
+  ctx.shadowColor = 'rgba(255, 208, 92, 0.9)';
+  ctx.shadowBlur = 12;
   ctx.fillStyle = '#fff5cc';
-  ctx.fillText(glyph, size / 2, size / 2 + 4);
+  ctx.fillText(glyph, size / 2, size / 2 + 2);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -583,6 +583,7 @@ export function createGramophone(spec, textures = null) {
       transparent: true,
       opacity: 0.9,
       depthWrite: false,
+      fog: false,
       color: i % 2 === 0 ? 0xffe896 : 0xffd166,
     });
     const sprite = new THREE.Sprite(mat);

@@ -203,6 +203,27 @@ export function createAOPass(scene, camera, width, height) {
 
   pass.blendIntensity = 0.48;
 
+  // Exclude sprites and non-depth-writing transparent effects from GTAO's normal/depth pass
+  // so billboard quads (e.g. music notes) don't render as opaque dark squares in AO.
+  pass.overrideVisibility = function overrideVisibility() {
+    const targetScene = this.scene;
+    const cache = this._visibilityCache;
+    targetScene.traverse((object) => {
+      cache.set(object, object.visible);
+      if (object.isPoints || object.isLine || object.isSprite) {
+        object.visible = false;
+      } else if (
+        object.isMesh &&
+        object.material &&
+        !Array.isArray(object.material) &&
+        object.material.transparent &&
+        object.material.depthWrite === false
+      ) {
+        object.visible = false;
+      }
+    });
+  };
+
   if (typeof pass.updateGtaoMaterial === 'function') {
     pass.updateGtaoMaterial({
       radius: 0.45,

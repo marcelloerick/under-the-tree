@@ -128,26 +128,6 @@ export function createTree(scene, textures = null) {
     side: THREE.FrontSide,
   });
 
-  const frondGeo = textures?.foliageAlpha ? new THREE.PlaneGeometry(0.62, 0.56) : null;
-  const frondMat = textures?.foliageAlpha
-    ? new THREE.MeshStandardMaterial({
-        color: 0x1d5836,
-        alphaMap: textures.foliageAlpha,
-        alphaTest: 0.45,
-        side: THREE.DoubleSide,
-        roughness: 0.84,
-        metalness: 0.02,
-      })
-    : null;
-  if (frondMat) {
-    applySubsurfaceScattering(frondMat, {
-      sssColor: 0x4ea86a,
-      distortion: 0.28,
-      power: 2.0,
-      scale: 0.42,
-    });
-  }
-
   for (const tier of TREE_TIERS) {
     const cone = createFoliageCone(
       tier.radius,
@@ -160,25 +140,6 @@ export function createTree(scene, textures = null) {
     cone.position.y = tier.y;
     group.add(cone);
     foliageMeshes.push(cone);
-
-    // Ranting jarum alpha-masked dekoratif di tepian tiap tingkat daun
-    if (frondGeo && frondMat) {
-      const frondCount = Math.max(6, Math.round(tier.radius * 4.5));
-      for (let f = 0; f < frondCount; f++) {
-        const angle = (f / frondCount) * Math.PI * 2 + tier.seed * 0.4;
-        const r = tier.radius * 0.86;
-        const card = new THREE.Mesh(frondGeo, frondMat);
-        card.position.set(
-          Math.cos(angle) * r,
-          tier.y - tier.height * 0.4,
-          Math.sin(angle) * r
-        );
-        card.rotation.set(0.75, -angle + Math.PI * 0.5, (f % 2 === 0 ? 1 : -1) * 0.14);
-        card.scale.setScalar(0.75 + tier.radius * 0.18);
-        card.castShadow = true;
-        group.add(card);
-      }
-    }
 
     // Shell highlight transparan sangat lembut saat mode geser aktif
     const shell = new THREE.Mesh(cone.geometry, treeHighlightMat);
